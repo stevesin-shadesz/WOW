@@ -102,6 +102,46 @@ local function viewerBuffActive(name)
     end
     return false
 end
+-- names of the buffs Blizzard's Cooldown Manager is tracking right now (for EleDebug)
+local function viewerTrackedNames()
+    local cv, names = C_CooldownViewer, {}
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return names end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                local n = sid and str(C_Spell.GetSpellName(sid))
+                if n then names[#names + 1] = n .. (bool(item.isActive) == true and "(on)" or "") end
+            end
+        end
+    end
+    return names
+end
+
+-- any active Cooldown Manager buff whose name contains this text
+local function viewerBuffMatching(text)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return false end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                local n = sid and str(C_Spell.GetSpellName(sid))
+                if n and n:find(text) and bool(item.isActive) == true then return true, n end
+            end
+        end
+    end
+    return false
+end
+
 local function buffUp(key)
     local name = AURAS[key]
     local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
@@ -290,6 +330,9 @@ MaxDps.EleDebug = function()
     out(string.format("buffs: lavaSurge=%s purging=%s flowing=%s overcharge=%s stormkeeper=%s ancestors=%s",
         tostring(dbg.surge), tostring(dbg.purging), tostring(dbg.flowing), tostring(dbg.overcharge),
         tostring(dbg.skBuff), tostring(dbg.ancestors)))
+    out("ancestor source: " .. tostring(dbg.ancestorSrc))
+    local tracked = viewerTrackedNames()
+    out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "Stormkeeper", "AncestralSwiftness", "Ascendance", "VoltaicBlaze", "FlameShock", "ElementalBlast", "LavaBurst" }) do
         local r = dbg.cd and dbg.cd[k]
         out(string.format("  %s: %s", k, r == nil and "hidden by game (not suggested)" or
@@ -433,7 +476,28 @@ function Shaman:Elemental()
         if VB == "FlameShock" then return fsRem <= CFG.VB_FS_REFRESH + shift end
         return true
     end
-    local ancestorsUp = buffUp("Ancestors") or now < ancestorUntil
+    -- Ancestor up? Any of: Call of the Ancestors buff, any tracked buff named "...Ancestor...",
+    -- a totem slot holding an Ancestor, or the timer after Ancestral Swiftness
+    local ancestorsUp, ancestorSrc = false, "none seen"
+    if buffUp("Ancestors") then
+        ancestorsUp, ancestorSrc = true, "Call of the Ancestors buff"
+    else
+        local hit, n = viewerBuffMatching("Ancestor")
+        if hit then ancestorsUp, ancestorSrc = true, "Cooldown Manager: " .. n end
+    end
+    if not ancestorsUp then
+        for i = 1, 4 do
+            local ok, have, tname = pcall(GetTotemInfo, i)
+            tname = ok and str(tname)
+            if ok and bool(have) == true and tname and tname:find("Ancestor") then
+                ancestorsUp, ancestorSrc = true, "totem slot: " .. tname
+                break
+            end
+        end
+    end
+    if not ancestorsUp and now < ancestorUntil then
+        ancestorsUp, ancestorSrc = true, "timer after Ancestral Swiftness"
+    end
 
     -- Stormkeeper held for Ascendance (max SK_MAX_HOLD sec, released 1-2 GCDs before)
     local function stormkeeperNow()
@@ -528,6 +592,7 @@ function Shaman:Elemental()
     dbg.boss, dbg.bossSrc = isBoss, bossSrc
     dbg.targets, dbg.branch, dbg.spell, dbg.maelstrom, dbg.fs, dbg.moving =
         targets, branch, spell, maelstrom, fsRem, moving
+    dbg.ancestorSrc = ancestorSrc
     dbg.surge, dbg.purging, dbg.flowing, dbg.overcharge, dbg.skBuff, dbg.ancestors =
         lavaSurge, buffUp("PurgingFlames"), buffUp("FlowingElements"), buffUp("Overcharge"), skBuff, ancestorsUp
 
