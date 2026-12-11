@@ -231,8 +231,14 @@ local function bossFight()
     for i = 1, 8 do
         if bool(UnitExists("boss" .. i)) == true then return true, "boss frame" end
     end
-    if str(safe(UnitClassification, "target")) == "worldboss" then return true, "target is a boss" end
-    if safe(UnitIsBossMob, "target") == true then return true, "target is a boss" end
+    -- a boss-level target only counts if it's actually in combat: training dummies and golems
+    -- never report combat, so they stay "trash" (force with /run MaxDps.EleBoss(true) to test)
+    local tName = str(safe(UnitName, "target"))
+    local isDummy = tName and (tName:find("Dummy") or tName:find("Golem")) and true or false
+    if not isDummy and bool(safe(UnitAffectingCombat, "target")) ~= false then
+        if str(safe(UnitClassification, "target")) == "worldboss" then return true, "target is a boss" end
+        if safe(UnitIsBossMob, "target") == true then return true, "target is a boss" end
+    end
     return false, "trash"
 end
 MaxDps.SubBoss = function(v)
