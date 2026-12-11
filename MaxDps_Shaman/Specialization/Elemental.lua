@@ -199,28 +199,35 @@ end
 -- cooldowns straight from the game. nil = the game hides it (then it is NOT suggested)
 ---------------------------------------------------------------------------
 local function remainsNow(id, now)
+    -- returns: seconds left (0 = ready, 999 = on cooldown, time unknown) or nil (no idea), and how it knows
     local ch = safe(C_Spell.GetSpellCharges, id)
     if ch then
         local cur, mx = num(ch.currentCharges), num(ch.maxCharges)
         if cur and mx and mx > 1 then
-            if cur >= 1 then return 0 end
+            if cur >= 1 then return 0, "charges" end
             local s0, d0 = num(ch.cooldownStartTime), num(ch.cooldownDuration)
-            if s0 and d0 then return (s0 > 0) and math.max(0, s0 + d0 - now) or 0 end
-            return nil
+            if s0 and d0 then return (s0 > 0) and math.max(0, s0 + d0 - now) or 0, "charges" end
         end
     end
     local c = safe(C_Spell.GetSpellCooldown, id)
-    if not c then return nil end
-    if bool(c.isEnabled) == false then return 999 end   -- waiting to start (e.g. buff not used yet)
-    local s0, d0 = num(c.startTime), num(c.duration)
-    if s0 and d0 then
-        if s0 <= 0 or d0 <= 1.5 then return 0 end         -- off cooldown (or only the GCD)
-        return math.max(0, s0 + d0 - now)
+    if c then
+        if bool(c.isEnabled) == false then return 999, "waiting to start" end
+        local s0, d0 = num(c.startTime), num(c.duration)
+        if s0 and d0 then
+            if s0 <= 0 or d0 <= 1.5 then return 0, "cooldown time" end
+            return math.max(0, s0 + d0 - now), "cooldown time"
+        end
+        -- exact time hidden: the game may still say whether it's on cooldown
+        if bool(c.isOnGCD) == true then return 0, "only the GCD" end
+        local active = bool(c.isActive)
+        if active == false then return 0, "not active" end
+        if active == true then return 999, "on cooldown (time hidden)" end
     end
-    if bool(c.isOnGCD) == true then return 0 end
-    local active = bool(c.isActive)
-    if active == false then return 0 end
-    return nil
+    -- last resort: Blizzard's own suggestion only shows spells that are ready
+    local nextSpell = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
+        and num(safe(C_AssistedCombat.GetNextCastSpell, false))
+    if nextSpell and nextSpell == id then return 0, "Blizzard suggests it" end
+    return nil, "hidden"
 end
 
 ---------------------------------------------------------------------------
@@ -335,8 +342,8 @@ MaxDps.EleDebug = function()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "Stormkeeper", "AncestralSwiftness", "Ascendance", "VoltaicBlaze", "FlameShock", "ElementalBlast", "LavaBurst" }) do
         local r = dbg.cd and dbg.cd[k]
-        out(string.format("  %s: %s", k, r == nil and "hidden by game (not suggested)" or
-            (r <= 0 and "ready" or string.format("%.1fs left", r))))
+        out(string.format("  %s [%s]: %s", k, tostring(dbg.cdHow and dbg.cdHow[k]), r == nil and "hidden by game (not suggested)" or
+            (r <= 0 and "ready" or (r >= 999 and "on cooldown" or string.format("%.1fs left", r)))))
     end
     for _, l in ipairs(unitLog) do out("  " .. l) end
 end
@@ -419,7 +426,7 @@ function Shaman:Elemental()
     local gcd = num(MaxDps.FrameData and MaxDps.FrameData.gcd) or 1.5
 
     -- spells: your current version, only if known and on your bars
-    local ids, cdRem = {}, {}
+    local ids, cdRem, cdHow = {}, {}, {}
     for k in pairs(NAMES) do ids[k] = idOf(k) end
     local function onBar(id)
         local bars = MaxDps.Spells
@@ -436,7 +443,11 @@ function Shaman:Elemental()
         return not strict and bool(noPower) == true
     end
     local function cd(k)
-        if cdRem[k] == nil then cdRem[k] = remainsNow(ids[k], now) or false end
+        if cdRem[k] == nil then
+            local r, how = remainsNow(ids[k], now)
+            cdRem[k] = r or false
+            cdHow[k] = how
+        end
         return cdRem[k] or nil
     end
 
@@ -593,6 +604,7 @@ function Shaman:Elemental()
     dbg.targets, dbg.branch, dbg.spell, dbg.maelstrom, dbg.fs, dbg.moving =
         targets, branch, spell, maelstrom, fsRem, moving
     dbg.ancestorSrc = ancestorSrc
+    dbg.cdHow = cdHow
     dbg.surge, dbg.purging, dbg.flowing, dbg.overcharge, dbg.skBuff, dbg.ancestors =
         lavaSurge, buffUp("PurgingFlames"), buffUp("FlowingElements"), buffUp("Overcharge"), skBuff, ancestorsUp
 
