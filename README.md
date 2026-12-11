@@ -5,7 +5,7 @@ Copy over the files of the same name in `World of Warcraft\_retail_\Interface\Ad
 Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman updates.
 
 - `MaxDps_Rogue/Specialization/Subtlety.lua` - Subtlety Rogue. Commands: `/run MaxDps.SubDebug()`, `SubTargets(n)`, `SubBoss(true|false|nil)`, `SubDummyMode()`
-- `MaxDps_Shaman/Specialization/Elemental.lua` - Elemental Shaman. Commands: `/run MaxDps.EleDebug()`, `EleTargets(n)`, `EleBoss(true|false|nil)`, `EleDummyMode()`, `EleSpender()` (cycles auto / Earthquake only / Elemental Blast only)
+- `MaxDps_Shaman/Specialization/Elemental.lua` - Elemental Shaman. Commands: `/run MaxDps.EleDebug()`, `EleTargets(n)`, `EleBoss(true|false|nil)`, `EleDummyMode()`
 - `*.original.lua` - the unmodified MaxDPS versions, to switch back.
 
 ## DPSChat addon
@@ -13,3 +13,8 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 
 ## Old custom rotations (no longer used)
 `CustomRotations/` - the earlier MaxDPS custom-rotation versions, kept for reference. Keep them disabled.
+
+## Experimental (not installed)
+- `Experimental/Elemental_SpenderToggle.lua` - the Elemental module plus a spender toggle:
+  `/run MaxDps.EleSpender()` cycles auto / Earthquake only / Elemental Blast only.
+  To try it, rename it to `Elemental.lua` and put it in place of the working one (keep a copy of that).
