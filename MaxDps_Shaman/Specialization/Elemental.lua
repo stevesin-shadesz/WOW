@@ -15,6 +15,7 @@ if not MaxDps then return end
        and Call of the Ancestors in Blizzard's Cooldown Manager (Tracked Buffs).
 
      Commands: /run MaxDps.EleTargets(n) (nil = auto)   /run MaxDps.EleDummyMode()   /run MaxDps.EleDebug()
+     Spender toggle: /run MaxDps.EleSpender()  cycles auto -> Earthquake only -> Elemental Blast only
 ]]
 
 local CFG = {
@@ -320,6 +321,22 @@ end
 -- commands
 ---------------------------------------------------------------------------
 local dbg = {}
+-- Spender toggle: "auto" (your rules), "EQ" (Earthquake in every Elemental Blast / Earthquake spot)
+-- or "EB" (Elemental Blast in every spot). Saved, so it survives /reload.
+local function spenderMode()
+    local g = MaxDps.db and MaxDps.db.global
+    return (g and g.eleSpender) or "auto"
+end
+MaxDps.EleSpender = function(mode)
+    local order = { auto = "EQ", EQ = "EB", EB = "auto" }
+    local m = mode and tostring(mode):upper() or order[spenderMode()]
+    if m == "AUTO" then m = "auto" end
+    if m ~= "auto" and m ~= "EQ" and m ~= "EB" then m = "auto" end
+    if MaxDps.db and MaxDps.db.global then MaxDps.db.global.eleSpender = m end
+    out("spender: " .. (m == "EQ" and "|cffffd100EARTHQUAKE|r only" or m == "EB" and "|cffffd100ELEMENTAL BLAST|r only"
+        or "auto (target count / Ancestor rules)"))
+end
+
 MaxDps.EleBoss = function(v)
     CFG.FORCE_BOSS = v
     out("boss mode: " .. (v == nil and "auto" or (v and "forced BOSS" or "forced TRASH")))
@@ -334,7 +351,7 @@ MaxDps.EleDummyMode = function()
     out("dummy mode " .. (CFG.REQUIRE_IN_COMBAT and "OFF" or "ON (counts enemies that aren't in combat)"))
 end
 MaxDps.EleDebug = function()
-    out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
+    out(string.format("boss=%s (%s)  spender=%s", tostring(dbg.boss), tostring(dbg.bossSrc), spenderMode()))
     out(string.format("targets=%s branch=%s icon=%s maelstrom=%s fs=%s moving=%s",
         tostring(dbg.targets), tostring(dbg.branch),
         tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
@@ -465,7 +482,12 @@ function Shaman:Elemental()
     -- ready = known, on bar, usable, and the GAME says it is off cooldown (by the end of this GCD/cast)
     local COOLDOWNS = { Stormkeeper = true, AncestralSwiftness = true, VoltaicBlaze = true, FlameShock = true,
                         ElementalBlast = true, LavaBurst = true }
+    -- spender toggle: swap Elemental Blast <-> Earthquake everywhere the rotation would use one
+    local smode = spenderMode()
+    local swap = (smode == "EQ" and { ElementalBlast = "Earthquake" })
+              or (smode == "EB" and { Earthquake = "ElementalBlast" }) or {}
     local function ready(k)
+        k = swap[k] or k
         if not have(k) then return false end
         if castName and castName == NAMES[k] and k ~= "LavaBurst" then return false end
         local strict = (k == "ElementalBlast" or k == "Earthquake")
@@ -581,6 +603,7 @@ function Shaman:Elemental()
     elseif targets == 2 then key, branch = aoe2(), "2"
     else key, branch = singleTarget(), "ST" end
     -- filler you don't have on your bars (e.g. Chain Lightning) -> Lightning Bolt
+    key = swap[key] or key
     if not have(key) then key = have("LightningBolt") and "LightningBolt" or key end
 
     if CFG.ANNOUNCE_SWITCH and branch ~= dbg.branch and inCombat then
