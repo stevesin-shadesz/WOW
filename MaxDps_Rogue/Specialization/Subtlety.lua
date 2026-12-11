@@ -1,0 +1,596 @@
+local _, addonTable = ...
+local Rogue = addonTable.Rogue
+local MaxDps = _G.MaxDps
+if not MaxDps then return end
+
+--[[ Subtlety Rogue for MaxDps_Rogue (Midnight) - modified module.
+     Replaces MaxDps_Rogue\Specialization\Subtlety.lua. Turn OFF any Subtlety custom rotation.
+
+     How it stays accurate in combat:
+       * Cooldowns (Goremaw's Bite, Shadow Dance, Shadow Blades, Secret Technique) are action-bar
+         GLOWS drawn by MaxDps's Midnight glow, which the game itself hides while the spell is on
+         cooldown. They can never show early.
+       * The main icon (builders / finishers) follows your priority using combo points, buffs and
+         target count - none of which need cooldown timers. If the game hides your combo points,
+         the main icon falls back to Blizzard's own suggestion.
+
+     Commands: /run MaxDps.SubTargets(n)  (nil = auto)   /run MaxDps.SubDummyMode()   /run MaxDps.SubDebug()
+]]
+
+local CFG = {
+    OWN_MAIN_ICON       = true,  -- false = always use Blizzard's suggestion for the main icon
+    FINISH_CP           = 6,     -- finishers at this many combo points or more
+    AOE_TARGETS         = 3,     -- Black Powder / Shuriken Storm at this many targets or more
+    RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
+    REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
+    COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies (idle packs) when health is readable
+    COUNT_SMOOTH        = 2,     -- use the highest count seen in the last N seconds (stops flicker)
+    FORCE_TARGETS       = nil,   -- a number forces the target count
+    BOSS_RULES          = true,  -- boss fights: single target alone; with adds (2+ enemies) the AoE
+                                 -- rotation but Eviscerate / Coup de Grace instead of Black Powder
+    FORCE_BOSS          = nil,   -- true / false forces boss or trash (/run MaxDps.SubBoss(true|false|nil));
+                                 -- resets when combat ends
+    FORCE_CLEARS_AFTER_COMBAT = true,
+    ANNOUNCE_SWITCH     = true,  -- chat line when switching single target / AoE
+}
+
+local SB = {
+    -- poisons
+    InstantPoison   = 315584,
+    AtrophicPoison  = 381637,
+    -- cooldowns / buffs
+    ShadowDance     = 185313,
+    ShadowDanceBuff = 185422,
+    ShadowBlades    = 121471,
+    Vanish          = 1856,
+    VanishBuff      = 11327,
+    Subterfuge      = 115192,
+    SubterfugeStealth = 115191,
+    Stealth         = 1784,
+    SilentStorm     = 385722,
+    -- builders / finishers
+    GoremawsBite    = 426591,
+    GoremawsBiteAlt = 426593,
+    SecretTechnique = 280719,
+    Eviscerate      = 196819,
+    BlackPowder     = 319175,
+    Shadowstrike    = 185438,
+    Backstab        = 53,
+    Gloomblade      = 200758,
+    ShurikenStorm   = 197835,
+}
+
+-- spells this file glows itself (the generic "offensive cooldowns" glow skips them; Vanish is never glowed)
+local MANAGED = { "Shadow Dance", "Shadow Blades", "Secret Technique", "Goremaw's Bite", "Vanish" }
+local managedNames = {}
+for _, n in ipairs(MANAGED) do managedNames[n] = true end
+local managedIDs = { [185313] = true, [121471] = true, [280719] = true, [1856] = true, [426591] = true, [426593] = true }
+
+local GetItemCooldown = C_Item.GetItemCooldown
+local usedTrinkets = {}
+
+---------------------------------------------------------------------------
+-- secret-safe helpers
+---------------------------------------------------------------------------
+local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
+local function num(v) if type(v) == "number" and not isSecret(v) then return v end end
+local function str(v) if type(v) == "string" and not isSecret(v) then return v end end
+local function bool(v) if type(v) == "boolean" and not isSecret(v) then return v end end
+local function safe(f, ...)
+    local ok, a = pcall(f, ...)
+    if ok then return a end
+end
+
+local function out(msg)
+    MaxDps:Print("|cff33ff99SubRot|r " .. msg, "info")
+end
+
+local function known(id)
+    return id and (safe(IsPlayerSpell, id) == true or safe(IsSpellKnownOrOverridesKnown, id) == true)
+end
+
+-- buff check: MaxDps's tracked-aura system (Cooldown Manager) first, then its aura table
+local function buffUp(...)
+    local fd = MaxDps.FrameData
+    for i = 1, select("#", ...) do
+        local id = select(i, ...)
+        if MaxDps.IsTrackedAuraActive then
+            if bool(safe(MaxDps.IsTrackedAuraActive, id)) == true then return true end
+        end
+        local b = fd and fd.buff and safe(function() return fd.buff[id] end)
+        if b and bool(b.up) == true then return true end
+    end
+    return false
+end
+
+-- buff check by NAME: the aura API when readable, else Blizzard's Cooldown Manager icons
+local function viewerBuffActive(name)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return false end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                if sid and str(C_Spell.GetSpellName(sid)) == name and bool(item.isActive) == true then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+local function buffUpByName(name)
+    local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+    if a ~= nil and not isSecret(a) then return true end
+    return viewerBuffActive(name)
+end
+
+local function comboPoints()
+    return num(safe(UnitPower, "player", Enum.PowerType.ComboPoints))
+end
+
+---------------------------------------------------------------------------
+-- target counting (nameplates, range, in combat, damaged)
+---------------------------------------------------------------------------
+local countHistory, unitLog = {}, {}
+local plateUnits = {}   -- nameplate unit tokens from NAME_PLATE events
+local plateWatch = CreateFrame("Frame")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+plateWatch:SetScript("OnEvent", function(_, event, unit)
+    local u = str(unit)
+    if u then plateUnits[u] = (event == "NAME_PLATE_UNIT_ADDED") or nil end
+end)
+local strictHistory = {}
+local function smoothCount(n, now, hist)
+    hist = hist or countHistory
+    hist[#hist + 1] = { t = now, n = n }
+    local best, keep = n, {}
+    for _, e in ipairs(hist) do
+        if now - e.t <= CFG.COUNT_SMOOTH then
+            keep[#keep + 1] = e
+            if e.n > best then best = e.n end
+        end
+    end
+    for i = #hist, 1, -1 do hist[i] = nil end
+    for i, e in ipairs(keep) do hist[i] = e end
+    return best
+end
+
+local function countTargets()
+    if CFG.FORCE_TARGETS then return CFG.FORCE_TARGETS, CFG.FORCE_TARGETS end
+    wipe(unitLog)
+    local n, bosses, sure = 0, 0, 0
+    local units = {}
+    for u in pairs(plateUnits) do units[u] = true end
+    local plates = (C_NamePlate and C_NamePlate.GetNamePlates and safe(C_NamePlate.GetNamePlates)) or {}
+    for _, plate in ipairs(plates) do
+        local u = str(plate.namePlateUnitToken)
+        if u then units[u] = true end
+    end
+    for i = 1, 40 do
+        local u = "nameplate" .. i
+        if bool(UnitExists(u)) == true then units[u] = true end
+    end
+    for u in pairs(units) do
+        if bool(UnitExists(u)) ~= false then
+            local attackable = bool(UnitCanAttack("player", u))
+            local dead = bool(UnitIsDead(u))
+            local inRange = C_Spell.IsSpellInRange and bool(safe(C_Spell.IsSpellInRange, CFG.RANGE_SPELL, u))
+            local fighting = bool(UnitAffectingCombat(u))
+            local isTarget = bool(UnitIsUnit(u, "target")) == true
+            -- training dummies never report combat: always treat them as engaged
+            local uname = str(UnitName(u))
+            local dummy = uname and uname:find("Dummy") ~= nil
+            local engaged = dummy or not (CFG.REQUIRE_IN_COMBAT and fighting == false and not isTarget)
+            local hp, hpMax = num(UnitHealth(u)), num(UnitHealthMax(u))
+            if hp and hp <= 0 then dead = true end
+            if CFG.COUNT_ONLY_DAMAGED and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
+                engaged = false
+            end
+            local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
+            if counted then n = n + 1 end
+            -- "sure" count for boss fights: only enemies the game CONFIRMS are attackable, alive,
+            -- in range and in combat (unknown answers don't count)
+            local certain = attackable == true and dead ~= true and inRange == true
+                and (fighting == true or dummy)
+            if certain then sure = sure + 1 end
+            unitLog[#unitLog + 1] = string.format("%s %s: counted=%s bossCount=%s inCombat=%s inRange=%s attackable=%s hp=%s/%s",
+                u, str(UnitName(u)) or "?", tostring(counted), tostring(certain), tostring(fighting),
+                tostring(inRange), tostring(attackable),
+                tostring(hp), tostring(hpMax))
+        end
+    end
+    for i = 1, 8 do
+        if bool(UnitExists("boss" .. i)) == true then bosses = bosses + 1 end
+    end
+    local now = GetTime()
+    return smoothCount(math.max(n, bosses, 1), now), smoothCount(math.max(sure, 1), now, strictHistory)
+end
+
+local combatWatch = CreateFrame("Frame")
+combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+combatWatch:SetScript("OnEvent", function()
+    if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
+        CFG.FORCE_TARGETS = nil
+        out("combat ended - target count back to auto")
+    end
+    if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_BOSS ~= nil then
+        CFG.FORCE_BOSS = nil
+        out("combat ended - boss mode back to auto")
+    end
+end)
+
+-- boss detection: an encounter boss frame is up, or your target is a boss
+local function bossFight()
+    if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS, "forced" end
+    for i = 1, 8 do
+        if bool(UnitExists("boss" .. i)) == true then return true, "boss frame" end
+    end
+    if str(safe(UnitClassification, "target")) == "worldboss" then return true, "target is a boss" end
+    if safe(UnitIsBossMob, "target") == true then return true, "target is a boss" end
+    return false, "trash"
+end
+MaxDps.SubBoss = function(v)
+    CFG.FORCE_BOSS = v
+    out("boss mode: " .. (v == nil and "auto" or (v and "forced BOSS" or "forced TRASH")))
+end
+MaxDps.EleBoss = MaxDps.SubBoss
+
+MaxDps.SubTargets = function(n)
+    CFG.FORCE_TARGETS = tonumber(n)
+    out("target count: " .. (CFG.FORCE_TARGETS and ("forced " .. CFG.FORCE_TARGETS) or "auto"))
+end
+MaxDps.SubDummyMode = function()
+    CFG.REQUIRE_IN_COMBAT = not CFG.REQUIRE_IN_COMBAT
+    CFG.COUNT_ONLY_DAMAGED = CFG.REQUIRE_IN_COMBAT
+    out("dummy mode " .. (CFG.REQUIRE_IN_COMBAT and "OFF" or "ON (counts enemies that aren't in combat)"))
+end
+MaxDps.EleTargets, MaxDps.EleDummyMode = MaxDps.SubTargets, MaxDps.SubDummyMode
+
+local dbg = {}
+local lastLink, burstButtons = 0, 0   -- burst macro linking (see below)
+MaxDps.SubDebug = function()
+    out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
+    out(string.format("targets=%s aoe=%s cp=%s dance=%s blades=%s stealth=%s icon=%s (%s)",
+        tostring(dbg.targets), tostring(dbg.aoe), tostring(dbg.cp), tostring(dbg.dance), tostring(dbg.blades),
+        tostring(dbg.stealth), tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
+        tostring(dbg.src)))
+    out("burst macro buttons found: " .. tostring(burstButtons))
+    out(string.format("Shadow Dance id=%s ready=%s (nil = game hides it) buttons=%s cooldownGlowsEnabled=%s",
+        tostring(dbg.danceID), tostring(dbg.danceReady), tostring(dbg.danceOnBar), tostring(dbg.glowsOn)))
+    out(string.format("Goremaw's Bite id=%s ready=%s", tostring(dbg.gbID), tostring(dbg.gbReady)))
+    out(string.format("Secret Technique id=%s ready=%s (shown in Shadow Dance at %d+ combo points; inDance=%s cp=%s)",
+        tostring(dbg.stID), tostring(dbg.stReady), CFG.FINISH_CP, tostring(dbg.dance), tostring(dbg.cp)))
+    for _, l in ipairs(unitLog) do out("  " .. l) end
+end
+MaxDps.EleDebug = MaxDps.SubDebug
+
+---------------------------------------------------------------------------
+-- class cooldown / defensive / interrupt / trinket glows (from the original module)
+---------------------------------------------------------------------------
+local function standardGlows(self)
+    local _, class = UnitClass("player")
+    local specIndex = GetSpecializationInfo(GetSpecialization())
+    local specName = specIndex and MaxDps.idtospec[specIndex]
+    local cds = class and specName and MaxDps.classCooldowns[class] and MaxDps.classCooldowns[class][specName]
+    if cds then
+        for _, spellID in pairs(cds.defensive) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowDefensiveHPMidnight(spellID, true) end
+        end
+        for _, spellID in pairs(cds.offensive) do
+            if not managedNames[str(C_Spell.GetSpellName(spellID)) or ""] and not managedIDs[spellID] then
+                if not MaxDps.FrameData.ACSpells or not MaxDps.FrameData.ACSpells[spellID] then
+                    if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowCooldownMidnight(spellID, true) end
+                end
+                if MaxDps.FrameData.ACSpells and MaxDps.FrameData.ACSpells[spellID] and self.Flags[spellID] then
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                    self.Flags[spellID] = nil
+                end
+            end
+        end
+    end
+    local kicks = class and specName and MaxDps.classInterrupts[class] and MaxDps.classInterrupts[class][specName]
+    if kicks then
+        for _, spellID in pairs(kicks) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowInteruptMidnight(spellID) end
+        end
+    end
+    local itemID1 = GetInventoryItemID("player", 13)
+    local itemID2 = GetInventoryItemID("player", 14)
+    for itemID, spellID in pairs(usedTrinkets) do
+        if self.Flags[spellID] and itemID1 ~= itemID and itemID2 ~= itemID then
+            MaxDps:GlowCooldownMidnight(spellID, false)
+            self.Flags[spellID] = nil
+            usedTrinkets[itemID] = nil
+        end
+    end
+    if MaxDps.ItemSpells then
+        for itemID, spellID in pairs(MaxDps.ItemSpells) do
+            if itemID1 == itemID or itemID2 == itemID then
+                if GetItemCooldown(itemID) == 0 then
+                    if C_Item.IsUsableItem(itemID) then
+                        MaxDps:GlowCooldownMidnight(spellID, true)
+                        usedTrinkets[itemID] = spellID
+                    end
+                else
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                end
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Burst macro: any action-bar macro containing "/cast Shadow Dance" is linked to
+-- Shadow Dance, Shadow Blades and Secret Technique, so their glows light that button.
+-- (MaxDps normally only links a macro to the one spell its icon shows at that moment.)
+---------------------------------------------------------------------------
+local BURST_NAMES = { "Shadow Dance", "Shadow Blades", "Secret Technique" }
+local BAR_PREFIXES = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+    "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }
+
+local function slotOf(button)
+    local slot = num(safe(button.GetAttribute, button, "action"))
+    if (not slot or slot == 0) and button.GetPagedID then slot = num(safe(button.GetPagedID, button)) end
+    if not slot or slot == 0 then slot = num(button.action) end
+    if (not slot or slot == 0) and button.CalculateAction then slot = num(safe(button.CalculateAction, button)) end
+    return (slot and slot > 0) and slot or nil
+end
+
+-- returns the macro body (lower case) if this slot holds a macro that casts Shadow Dance
+local function burstMacroBody(slot)
+    if safe(GetActionInfo, slot) ~= "macro" then return nil end
+    local mname = str(safe(GetActionText, slot))
+    local idx = mname and num(safe(GetMacroIndexByName, mname))
+    local body = idx and idx > 0 and str(select(3, GetMacroInfo(idx)))
+    body = body and body:lower()
+    if body and body:find("/cast[^\n]*shadow dance") then return body end
+    return nil
+end
+local ourLinks = {}   -- [spellID][button] = true for links this file added
+local function linkBurstMacro()
+    local now = GetTime()
+    if now - lastLink < 2 or type(MaxDps.Spells) ~= "table" then return end
+    lastLink = now
+    -- every button MaxDps knows about, plus Blizzard's standard bars
+    local buttons = {}
+    for _, list in pairs(MaxDps.Spells) do
+        if type(list) == "table" then for _, b in pairs(list) do buttons[b] = true end end
+    end
+    for _, prefix in ipairs(BAR_PREFIXES) do
+        for i = 1, 12 do
+            local b = _G[prefix .. i]
+            if b then buttons[b] = true end
+        end
+    end
+    -- link each burst spell only to macros that actually /cast it
+    local want, found = {}, 0
+    for b in pairs(buttons) do
+        local slot = type(b) == "table" and slotOf(b)
+        local body = slot and burstMacroBody(slot)
+        if body then
+            found = found + 1
+            for _, n in ipairs(BURST_NAMES) do
+                if body:find("/cast[^\n]*" .. n:lower()) then
+                    local info = safe(C_Spell.GetSpellInfo, n)
+                    local id = info and num(info.spellID)
+                    if id then
+                        want[id] = want[id] or {}
+                        want[id][b] = true
+                    end
+                end
+            end
+        end
+    end
+    -- remove links that are no longer in a macro (e.g. Secret Technique taken out)
+    for id, set in pairs(ourLinks) do
+        for b in pairs(set) do
+            if not (want[id] and want[id][b]) and MaxDps.Spells[id] then
+                for i = #MaxDps.Spells[id], 1, -1 do
+                    if MaxDps.Spells[id][i] == b then table.remove(MaxDps.Spells[id], i) end
+                end
+                set[b] = nil
+            end
+        end
+    end
+    -- add the wanted links
+    for id, set in pairs(want) do
+        MaxDps.Spells[id] = MaxDps.Spells[id] or {}
+        ourLinks[id] = ourLinks[id] or {}
+        for b in pairs(set) do
+            local have = false
+            for _, x in pairs(MaxDps.Spells[id]) do if x == b then have = true break end end
+            if not have then
+                table.insert(MaxDps.Spells[id], b)
+                ourLinks[id][b] = true
+            end
+        end
+    end
+    burstButtons = found
+end
+
+-- glow a cooldown only if you know it; the Midnight glow hides itself while it's on cooldown
+-- your current spell ID for a spell name (falls back to the built-in ID)
+local function idFor(name, fallback)
+    local info = safe(C_Spell.GetSpellInfo, name)
+    return (info and num(info.spellID)) or fallback
+end
+
+-- true / false when the game reveals whether a spell is off cooldown; nil when it hides it
+local function readyNow(id)
+    local ch = safe(C_Spell.GetSpellCharges, id)
+    if ch then
+        local cur = num(ch.currentCharges)
+        if cur then return cur >= 1 end
+    end
+    local c = safe(C_Spell.GetSpellCooldown, id)
+    if not c then return nil end
+    if bool(c.isEnabled) == false then return false end   -- waiting to start (e.g. until stealth breaks)
+    local st, du = num(c.startTime), num(c.duration)
+    if st and du then
+        if st <= 0 or du <= 1.5 then return true end
+        local gcd = safe(C_Spell.GetSpellCooldown, 61304)
+        local gEnd = gcd and num(gcd.startTime) and num(gcd.duration) and (gcd.startTime + gcd.duration) or 0
+        return st + du <= math.max(gEnd, GetTime()) + 0.05
+    end
+    local onGCD = bool(c.isOnGCD)
+    if onGCD == true then return true end
+    local active = bool(c.isActive)
+    if active ~= nil then return not active end
+    return nil
+end
+
+local function cdGlow(id, condition)
+    if not known(id) then return end
+    MaxDps:GlowCooldownMidnight(id, condition and true or false)
+end
+
+---------------------------------------------------------------------------
+-- rotation
+---------------------------------------------------------------------------
+local lastAoe
+
+function Rogue:Subtlety()
+    standardGlows(self)
+    safe(linkBurstMacro)
+
+    local cp = comboPoints()
+    local inDance = buffUp(SB.ShadowDanceBuff) or buffUpByName("Shadow Dance")
+    local bladesUp = buffUp(SB.ShadowBlades) or buffUpByName("Shadow Blades")
+    local stealthed = bool(safe(IsStealthed))
+    if stealthed == nil then
+        stealthed = buffUp(SB.Stealth, SB.SubterfugeStealth, SB.VanishBuff, SB.Subterfuge)
+    end
+    stealthed = stealthed or inDance
+    local stealthNoDance = stealthed and not inDance
+    local enough = cp and cp >= CFG.FINISH_CP
+
+    -- cooldowns (glows): Goremaw's Bite first, Dance at 6+ CP, Blades and Secret Technique in Dance
+    local gbInfo = safe(C_Spell.GetSpellInfo, "Goremaw's Bite")
+    local gb = (gbInfo and num(gbInfo.spellID)) or (known(SB.GoremawsBite) and SB.GoremawsBite) or SB.GoremawsBiteAlt
+    local danceID  = idFor("Shadow Dance", SB.ShadowDance)
+    local bladesID = idFor("Shadow Blades", SB.ShadowBlades)
+    local stID     = idFor("Secret Technique", SB.SecretTechnique)
+    cdGlow(gb, true)
+    cdGlow(danceID, not inDance)   -- on cooldown (whenever ready), just not while already dancing
+    cdGlow(bladesID, inDance)
+    cdGlow(stID, inDance and (cp == nil or enough))
+    local danceReady = readyNow(danceID)
+    local gbReady = readyNow(gb)
+    local stReady = readyNow(stID)
+    dbg.stID, dbg.stReady = stID, stReady
+    dbg.gbID, dbg.gbReady = gb, gbReady
+    dbg.danceID, dbg.danceReady = danceID, danceReady
+    dbg.danceOnBar = type(MaxDps.Spells) == "table" and MaxDps.Spells[danceID] and #MaxDps.Spells[danceID] or 0
+    dbg.glowsOn = MaxDps.db and MaxDps.db.global and MaxDps.db.global.enableCooldowns
+    if self.Flags[SB.Vanish] then MaxDps:GlowCooldownMidnight(SB.Vanish, false) end
+
+    local targets, sureTargets = countTargets()
+    local isBoss, bossSrc = bossFight()
+    local bossMode = isBoss and CFG.BOSS_RULES
+    local aoe, noBlackPowder
+    if bossMode then
+        targets = sureTargets         -- boss fights: only confirmed enemies, so a lone boss stays single target
+        aoe = targets >= 2            -- boss + adds: AoE rotation, no Black Powder
+        noBlackPowder = true
+    else
+        aoe = targets >= CFG.AOE_TARGETS
+    end
+    local mode = aoe and (bossMode and "Boss + adds - AoE without Black Powder" or "AoE") or "Single target"
+    if CFG.ANNOUNCE_SWITCH and mode ~= lastAoe then
+        out(mode .. " (targets=" .. targets .. ")")
+    end
+    lastAoe = mode
+    dbg.boss, dbg.bossSrc = isBoss, bossSrc
+
+    dbg.targets, dbg.aoe, dbg.cp, dbg.dance, dbg.blades, dbg.stealth = targets, aoe, cp, inDance, bladesUp, stealthed
+
+    -- main icon: your builder/finisher priority. Needs combo points; otherwise Blizzard's suggestion.
+    if not CFG.OWN_MAIN_ICON or cp == nil then
+        MaxDps.customRotationEabled = false
+        dbg.spell, dbg.src = nil, (cp == nil) and "Blizzard (combo points hidden)" or "Blizzard"
+        return
+    end
+
+    -- spells are looked up by NAME (your current version of the spell) and only used if you know them
+    local function spellKnown(id)
+        return id and (safe(IsSpellKnownOrOverridesKnown, id) == true or safe(IsPlayerSpell, id) == true)
+    end
+    -- on one of your action bars? (MaxDps keeps a list of spells per button)
+    local function onBar(id)
+        local bars = MaxDps.Spells
+        if type(bars) ~= "table" or next(bars) == nil then return true end   -- list not built yet
+        if bars[id] then return true end
+        local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
+        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
+        return (base and bars[base] or over and bars[over]) and true or false
+    end
+    -- false only if the spell can't be used at all right now; short on energy still counts as usable
+    local function usableIgnoringEnergy(id)
+        local ok, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+        if not ok then return true end
+        if bool(usable) ~= false then return true end
+        return bool(noPower) == true
+    end
+    local function pick(...)
+        for i = 1, select("#", ...) do
+            local name = select(i, ...)
+            local info = safe(C_Spell.GetSpellInfo, name)
+            local id = info and num(info.spellID)
+            -- must be known, on your bars, and not flatly unusable (e.g. Shadowstrike outside stealth)
+            if spellKnown(id) and onBar(id) and usableIgnoringEnergy(id) then
+                -- show what's actually on your bar (e.g. Coup de Grace replacing Eviscerate)
+                local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
+                if over and over ~= 0 and over ~= id and spellKnown(over) then return over end
+                return id
+            end
+        end
+    end
+
+    local spell
+    -- Shadow Dance on cooldown: main icon too, when the game says it's ready (off the GCD, so it goes first)
+    if not inDance and danceReady == true and known(danceID) then
+        spell = danceID
+    -- Goremaw's Bite on cooldown (your top priority builder)
+    elseif gbReady == true and known(gb) and usableIgnoringEnergy(gb) then
+        spell = gb
+    -- Secret Technique during Shadow Dance at 6+ combo points, when the game says it's ready
+    elseif inDance and enough and stReady == true and known(stID) and usableIgnoringEnergy(stID) then
+        spell = stID
+    elseif aoe then
+        if (stealthNoDance or buffUp(SB.SilentStorm) or buffUpByName("Silent Storm")) then
+            spell = pick("Shuriken Storm")
+        elseif enough then
+            if noBlackPowder then
+                spell = pick("Coup de Grace", "Eviscerate")
+            else
+                spell = pick("Coup de Grace", "Black Powder")
+            end
+        end
+        spell = spell or pick("Shuriken Storm")
+    else
+        if stealthNoDance then
+            spell = pick("Shadowstrike")
+        elseif enough then
+            spell = pick("Coup de Grace", "Eviscerate")
+        elseif stealthed then
+            spell = pick("Shadowstrike")
+        end
+        spell = spell or pick("Gloomblade", "Backstab")
+    end
+    if not spell then
+        -- nothing from the list is known: use Blizzard's suggestion instead
+        MaxDps.customRotationEabled = false
+        dbg.spell, dbg.src = nil, "Blizzard (no known spell)"
+        return
+    end
+
+    MaxDps.customRotationEabled = true   -- tells MaxDps to show this instead of Blizzard's suggestion
+    dbg.spell, dbg.src = spell, "this module"
+    return spell
+end

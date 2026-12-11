@@ -1,0 +1,5 @@
+## Interface: 120000, 120001, 120005, 120007
+## Title: DPSChat
+## Notes: Sends MaxDPS chat messages to the chat tab named "DPS"
+## Dependencies: MaxDps
+DPSChat.lua
