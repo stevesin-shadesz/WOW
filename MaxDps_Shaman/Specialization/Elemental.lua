@@ -154,6 +154,7 @@ end
 -- cast tracking: Flame Shock timer and the Ancestor after Ancestral Swiftness (backups)
 ---------------------------------------------------------------------------
 local fsUntil, ancestorUntil = 0, 0
+local lastAnnounced   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -162,6 +163,7 @@ castWatch:SetScript("OnEvent", function(_, event, _, _, sid)
     local now = GetTime()
     if event == "PLAYER_TARGET_CHANGED" then fsUntil = 0 return end
     if event == "PLAYER_REGEN_ENABLED" then
+        lastAnnounced = nil
         if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
             CFG.FORCE_TARGETS = nil
             out("combat ended - target count back to auto")
@@ -583,9 +585,12 @@ function Shaman:Elemental()
     -- filler you don't have on your bars (e.g. Chain Lightning) -> Lightning Bolt
     if not have(key) then key = have("LightningBolt") and "LightningBolt" or key end
 
-    if CFG.ANNOUNCE_SWITCH and branch ~= dbg.branch and inCombat then
-        out((branch == "ST" and "Single target" or (branch:find("boss") and "Boss fight - 2-target rules" or ("AoE " .. branch)))
-            .. " (targets=" .. targets .. ")")
+    local modeText = branch:find("boss") and "Boss fight - 2-target rules"
+        or (branch == "ST" and (isBoss and "Boss fight - single target" or "Single target"))
+        or ("AoE " .. branch)
+    if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
+        out(modeText .. " (targets=" .. targets .. ")")
+        lastAnnounced = modeText
     end
 
     -- glows: Stormkeeper (with the Ascendance hold) and Ancestral Swiftness; the game hides them on cooldown

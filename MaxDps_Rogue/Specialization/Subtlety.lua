@@ -212,9 +212,11 @@ local function countTargets()
     return smoothCount(math.max(n, bosses, 1), now), smoothCount(math.max(sure, 1), now, strictHistory)
 end
 
+local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local combatWatch = CreateFrame("Frame")
 combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
 combatWatch:SetScript("OnEvent", function()
+    lastAoe = nil
     if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
         CFG.FORCE_TARGETS = nil
         out("combat ended - target count back to auto")
@@ -459,7 +461,6 @@ end
 ---------------------------------------------------------------------------
 -- rotation
 ---------------------------------------------------------------------------
-local lastAoe
 
 function Rogue:Subtlety()
     standardGlows(self)
@@ -507,11 +508,12 @@ function Rogue:Subtlety()
     else
         aoe = targets >= CFG.AOE_TARGETS
     end
-    local mode = aoe and (bossMode and "Boss + adds - AoE without Black Powder" or "AoE") or "Single target"
-    if CFG.ANNOUNCE_SWITCH and mode ~= lastAoe then
+    local mode = aoe and (bossMode and "Boss + adds - AoE without Black Powder" or "AoE")
+        or (bossMode and "Boss fight - single target" or "Single target")
+    if CFG.ANNOUNCE_SWITCH and InCombatLockdown() and mode ~= lastAoe then
         out(mode .. " (targets=" .. targets .. ")")
+        lastAoe = mode
     end
-    lastAoe = mode
     dbg.boss, dbg.bossSrc = isBoss, bossSrc
 
     dbg.targets, dbg.aoe, dbg.cp, dbg.dance, dbg.blades, dbg.stealth = targets, aoe, cp, inDance, bladesUp, stealthed
