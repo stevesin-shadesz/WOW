@@ -1,0 +1,578 @@
+local _, addonTable = ...
+local Hunter = addonTable.Hunter
+local MaxDps = _G.MaxDps
+if not MaxDps then return end
+
+--[[ Marksmanship Hunter (Sentinel) for MaxDps_Hunter (Midnight) - modified module.
+     Replaces MaxDps_Hunter\Specialization\Marksmanship.lua. Turn OFF any Marksmanship custom rotation.
+
+     * Main icon follows three priority lists:
+         - Single target (1 target, or 2 targets without Aspect of the Hydra): Arcane Shot spends Precise Shots.
+         - Cleave (Aspect of the Hydra, 2+ targets): Multi-Shot replaces Arcane Shot.
+         - Trick Shots (3+ targets with Trick Shots talented): Rapid Fire / Aimed Shot only with Trick Shots up.
+     * Cooldowns (Explosive Shot, Volley, Trueshot, Rapid Fire, Aimed Shot, Moonlight Chakram) are only
+       suggested when the GAME says they're ready, never from a guessed timer.
+     * Opener: out of combat, Hunter's Mark (if your target doesn't have it), then a pre-cast Aimed Shot.
+       After that the priority lists play the opener on their own
+       (Explosive x2 > Volley > Trueshot > Rapid Fire > spend Precise Shots > Aimed Shot ...).
+     * Buffs in combat: put Trueshot, Precise Shots and Trick Shots in Blizzard's Cooldown Manager
+       (Tracked Buffs). If the game hides them, the module falls back on your own casts.
+
+     Commands: /run MaxDps.MMTargets(n) (nil = auto)   /run MaxDps.MMDummyMode()   /run MaxDps.MMDebug()
+               /run MaxDps.MMMode("st" | "cleave" | "trick" | nil)  -- force a priority list for this fight
+]]
+
+local CFG = {
+    TRICKSHOTS_TARGETS   = 3,    -- Trick Shots list from this many targets (if Trick Shots is talented)
+    CLEAVE_TARGETS       = 2,    -- Cleave list (Multi-Shot instead of Arcane Shot) from this many targets with Hydra
+    CHAKRAM_TS_END       = 4,    -- Moonlight Chakram when Trueshot has this many seconds or less left
+    CHAKRAM_AIMED_MAX    = 0,    -- "low on Aimed Shot charges": this many charges or fewer
+    TRICKSHOTS_MULTI     = true, -- Trick Shots list: Multi-Shot to (re)apply Trick Shots when it's missing
+    TRUESHOT_DURATION    = 15,   -- backup timer when the Trueshot buff can't be read (sec)
+    PRECAST              = true, -- out of combat: Hunter's Mark, then Aimed Shot
+    RANGE_SPELL          = "Steady Shot", -- enemies must be in range of this spell to count
+    REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
+    COUNT_ONLY_DAMAGED   = true, -- skip full-health enemies (idle packs) when health is readable
+    COUNT_SMOOTH         = 2,    -- use the highest count seen in the last N seconds (stops flicker)
+    FORCE_TARGETS        = nil,  -- a number forces the target count
+    FORCE_MODE           = nil,  -- "st" / "cleave" / "trick" forces a list
+    FORCE_CLEARS_AFTER_COMBAT = true,
+    ANNOUNCE_SWITCH      = true, -- chat line when the priority list changes (and at the start of each fight)
+}
+
+local NAMES = {
+    ExplosiveShot = "Explosive Shot", Volley = "Volley", Trueshot = "Trueshot",
+    MoonlightChakram = "Moonlight Chakram", AimedShot = "Aimed Shot", RapidFire = "Rapid Fire",
+    KillShot = "Kill Shot", ArcaneShot = "Arcane Shot", MultiShot = "Multi-Shot", SteadyShot = "Steady Shot",
+    HuntersMark = "Hunter's Mark", TrickShots = "Trick Shots", Hydra = "Aspect of the Hydra",
+}
+local FALLBACK_ID = {
+    ExplosiveShot = 212431, Volley = 260243, Trueshot = 288613, MoonlightChakram = 1264902,
+    AimedShot = 19434, RapidFire = 257044, KillShot = 53351, ArcaneShot = 185358, MultiShot = 2643,
+    SteadyShot = 56641, HuntersMark = 257284, TrickShots = 257621, Hydra = 470945,
+}
+local AURAS = { Trueshot = "Trueshot", PreciseShots = "Precise Shots", TrickShots = "Trick Shots" }
+-- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
+local managedNames = { ["Trueshot"] = true, ["Volley"] = true }
+-- spells with a cooldown / charges: only suggested when the game says they're ready
+local COOLDOWNS = { ExplosiveShot = true, Volley = true, Trueshot = true, MoonlightChakram = true,
+                    AimedShot = true, RapidFire = true, KillShot = true }
+-- spells that need the Focus now (otherwise Steady Shot comes first)
+local FOCUS = { ExplosiveShot = true, AimedShot = true, KillShot = true, ArcaneShot = true, MultiShot = true }
+
+local GetItemCooldown = C_Item.GetItemCooldown
+local usedTrinkets = {}
+
+---------------------------------------------------------------------------
+-- secret-safe helpers
+---------------------------------------------------------------------------
+local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
+local function num(v) if type(v) == "number" and not isSecret(v) then return v end end
+local function str(v) if type(v) == "string" and not isSecret(v) then return v end end
+local function bool(v) if type(v) == "boolean" and not isSecret(v) then return v end end
+local function safe(f, ...)
+    local ok, a = pcall(f, ...)
+    if ok then return a end
+end
+local function out(msg) MaxDps:Print("|cff33ff99MMRot|r " .. msg, "info") end
+
+local function idOf(key)
+    local info = safe(C_Spell.GetSpellInfo, NAMES[key])
+    return (info and num(info.spellID)) or FALLBACK_ID[key]
+end
+local function known(id)
+    return id and (safe(IsSpellKnownOrOverridesKnown, id) == true or safe(IsPlayerSpell, id) == true) or false
+end
+local function talented(key)
+    return known(FALLBACK_ID[key]) or known(idOf(key))
+end
+
+---------------------------------------------------------------------------
+-- buffs: real aura API when readable, else Blizzard's Cooldown Manager, else our own casts
+---------------------------------------------------------------------------
+-- true / false if the Cooldown Manager tracks this buff, nil if it doesn't
+local function viewerBuff(name)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return nil end
+    local seen
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                if sid and str(C_Spell.GetSpellName(sid)) == name then
+                    if bool(item.isActive) == true then return true end
+                    seen = false
+                end
+            end
+        end
+    end
+    return seen
+end
+local function viewerTrackedNames()
+    local cv, names = C_CooldownViewer, {}
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return names end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                local n = sid and str(C_Spell.GetSpellName(sid))
+                if n then names[#names + 1] = n .. (bool(item.isActive) == true and "(on)" or "") end
+            end
+        end
+    end
+    return names
+end
+
+-- returns state, source. state nil = can't tell
+local function buffState(key)
+    local name = AURAS[key]
+    local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+    if a ~= nil and not isSecret(a) then return true, "aura", a end
+    if a == nil and not InCombatLockdown() then return false, "aura" end
+    local v = viewerBuff(name)
+    if v ~= nil then return v, "Cooldown Manager" end
+    return nil, "hidden"
+end
+
+---------------------------------------------------------------------------
+-- cast tracking: backups for Trueshot / Precise Shots / Trick Shots when the game hides the buffs
+---------------------------------------------------------------------------
+local trueshotUntil, preciseFlag, trickFlag = 0, false, false
+local lastTargets = 1
+local lastAnnounced   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
+local castWatch = CreateFrame("Frame")
+castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+castWatch:SetScript("OnEvent", function(_, event, _, _, sid)
+    local now = GetTime()
+    if event == "PLAYER_REGEN_ENABLED" then
+        lastAnnounced = nil
+        trickFlag = false
+        if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
+            CFG.FORCE_TARGETS = nil
+            out("combat ended - target count back to auto")
+        end
+        if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_MODE ~= nil then
+            CFG.FORCE_MODE = nil
+            out("combat ended - priority list back to auto")
+        end
+        return
+    end
+    sid = num(sid)
+    local name = sid and str(C_Spell.GetSpellName(sid))
+    if not name then return end
+    if name == NAMES.Trueshot then
+        trueshotUntil = now + CFG.TRUESHOT_DURATION
+    elseif name == NAMES.AimedShot then
+        preciseFlag = true
+        trickFlag = false
+    elseif name == NAMES.RapidFire then
+        trickFlag = false
+    elseif name == NAMES.ArcaneShot or name == NAMES.KillShot then
+        preciseFlag = false
+    elseif name == NAMES.MultiShot then
+        preciseFlag = false
+        if lastTargets >= CFG.TRICKSHOTS_TARGETS then trickFlag = true end
+    end
+end)
+
+local function trueshotRemains(now)
+    local up, src, a = buffState("Trueshot")
+    if up == true and a then
+        local exp = num(a.expirationTime)
+        if exp then return exp == 0 and 999 or math.max(0, exp - now), src end
+    end
+    local timer = math.max(0, trueshotUntil - now)
+    if up == false then return 0, src end
+    if up == true then return timer > 0 and timer or 999, src .. " (time from cast)" end
+    return timer, "timer after casting Trueshot"
+end
+
+---------------------------------------------------------------------------
+-- cooldowns straight from the game. nil = the game hides it (then it is NOT suggested)
+---------------------------------------------------------------------------
+local function chargesOf(id)
+    local ch = safe(C_Spell.GetSpellCharges, id)
+    if ch then return num(ch.currentCharges), num(ch.maxCharges) end
+end
+local function remainsNow(id, now)
+    local ch = safe(C_Spell.GetSpellCharges, id)
+    if ch then
+        local cur, mx = num(ch.currentCharges), num(ch.maxCharges)
+        if cur and mx and mx > 1 then
+            if cur >= 1 then return 0, "charges" end
+            local s0, d0 = num(ch.cooldownStartTime), num(ch.cooldownDuration)
+            if s0 and d0 then return (s0 > 0) and math.max(0, s0 + d0 - now) or 0, "charges" end
+        end
+    end
+    local c = safe(C_Spell.GetSpellCooldown, id)
+    if c then
+        if bool(c.isEnabled) == false then return 999, "waiting to start" end
+        local s0, d0 = num(c.startTime), num(c.duration)
+        if s0 and d0 then
+            if s0 <= 0 or d0 <= 1.5 then return 0, "cooldown time" end
+            return math.max(0, s0 + d0 - now), "cooldown time"
+        end
+        if bool(c.isOnGCD) == true then return 0, "only the GCD" end
+        local active = bool(c.isActive)
+        if active == false then return 0, "not active" end
+        if active == true then return 999, "on cooldown (time hidden)" end
+    end
+    local nextSpell = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
+        and num(safe(C_AssistedCombat.GetNextCastSpell, false))
+    if nextSpell and nextSpell == id then return 0, "Blizzard suggests it" end
+    return nil, "hidden"
+end
+
+---------------------------------------------------------------------------
+-- target counting (nameplates, range, in combat, damaged; dummies always count)
+---------------------------------------------------------------------------
+local countHistory, unitLog, plateUnits = {}, {}, {}
+local plateWatch = CreateFrame("Frame")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+plateWatch:SetScript("OnEvent", function(_, event, unit)
+    local u = str(unit)
+    if u then plateUnits[u] = (event == "NAME_PLATE_UNIT_ADDED") or nil end
+end)
+
+local function smoothCount(n, now)
+    countHistory[#countHistory + 1] = { t = now, n = n }
+    local best, keep = n, {}
+    for _, e in ipairs(countHistory) do
+        if now - e.t <= CFG.COUNT_SMOOTH then
+            keep[#keep + 1] = e
+            if e.n > best then best = e.n end
+        end
+    end
+    countHistory = keep
+    return best
+end
+
+local function countTargets()
+    if CFG.FORCE_TARGETS then return CFG.FORCE_TARGETS end
+    wipe(unitLog)
+    local units = {}
+    for u in pairs(plateUnits) do units[u] = true end
+    local plates = (C_NamePlate and C_NamePlate.GetNamePlates and safe(C_NamePlate.GetNamePlates)) or {}
+    for _, plate in ipairs(plates) do
+        local u = str(plate.namePlateUnitToken)
+        if u then units[u] = true end
+    end
+    for i = 1, 40 do
+        local u = "nameplate" .. i
+        if bool(UnitExists(u)) == true then units[u] = true end
+    end
+    local n, bosses = 0, 0
+    for u in pairs(units) do
+        if bool(UnitExists(u)) ~= false then
+            local attackable = bool(UnitCanAttack("player", u))
+            local dead = bool(UnitIsDead(u))
+            local inRange = C_Spell.IsSpellInRange and bool(safe(C_Spell.IsSpellInRange, CFG.RANGE_SPELL, u))
+            local fighting = bool(UnitAffectingCombat(u))
+            local isTarget = bool(UnitIsUnit(u, "target")) == true
+            local uname = str(UnitName(u))
+            local dummy = uname and uname:find("Dummy") ~= nil
+            local engaged = dummy or not (CFG.REQUIRE_IN_COMBAT and fighting == false and not isTarget)
+            local hp, hpMax = num(UnitHealth(u)), num(UnitHealthMax(u))
+            if hp and hp <= 0 then dead = true end
+            if CFG.COUNT_ONLY_DAMAGED and not dummy and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
+                engaged = false
+            end
+            local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
+            if counted then n = n + 1 end
+            unitLog[#unitLog + 1] = string.format("%s %s: counted=%s inCombat=%s inRange=%s hp=%s/%s",
+                u, uname or "?", tostring(counted), tostring(fighting), tostring(inRange), tostring(hp), tostring(hpMax))
+        end
+    end
+    for i = 1, 8 do
+        if bool(UnitExists("boss" .. i)) == true then bosses = bosses + 1 end
+    end
+    return smoothCount(math.max(n, bosses, 1), GetTime())
+end
+
+---------------------------------------------------------------------------
+-- commands
+---------------------------------------------------------------------------
+local dbg = {}
+MaxDps.MMTargets = function(n)
+    CFG.FORCE_TARGETS = tonumber(n)
+    out("target count: " .. (CFG.FORCE_TARGETS and ("forced " .. CFG.FORCE_TARGETS) or "auto"))
+end
+MaxDps.MMMode = function(m)
+    m = type(m) == "string" and m:lower() or nil
+    if m ~= "st" and m ~= "cleave" and m ~= "trick" then m = nil end
+    CFG.FORCE_MODE = m
+    out("priority list: " .. (m and ("forced " .. m) or "auto"))
+end
+MaxDps.MMDummyMode = function()
+    CFG.REQUIRE_IN_COMBAT = not CFG.REQUIRE_IN_COMBAT
+    CFG.COUNT_ONLY_DAMAGED = CFG.REQUIRE_IN_COMBAT
+    out("dummy mode " .. (CFG.REQUIRE_IN_COMBAT and "OFF" or "ON (counts enemies that aren't in combat)"))
+end
+MaxDps.MMDebug = function()
+    out(string.format("targets=%s list=%s icon=%s focus=%s hydra=%s trickShotsTalent=%s",
+        tostring(dbg.targets), tostring(dbg.mode),
+        tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
+        tostring(dbg.focus), tostring(dbg.hydra), tostring(dbg.trickTalent)))
+    out(string.format("trueshot=%s (%s left, %s)  preciseShots=%s (%s)  trickShots=%s (%s)",
+        tostring(dbg.ts), dbg.tsRem and string.format("%.1fs", dbg.tsRem) or "?", tostring(dbg.tsSrc),
+        tostring(dbg.precise), tostring(dbg.preciseSrc), tostring(dbg.trick), tostring(dbg.trickSrc)))
+    out("aimed shot charges: " .. tostring(dbg.aimedCharges))
+    local tracked = viewerTrackedNames()
+    out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
+    for _, k in ipairs({ "ExplosiveShot", "Volley", "Trueshot", "MoonlightChakram", "AimedShot", "RapidFire", "KillShot" }) do
+        local r = dbg.cd and dbg.cd[k]
+        out(string.format("  %s [%s]: %s", k, tostring(dbg.cdHow and dbg.cdHow[k]), r == nil and "hidden by game (not suggested)" or
+            (r <= 0 and "ready" or (r >= 999 and "on cooldown" or string.format("%.1fs left", r)))))
+    end
+    for _, l in ipairs(unitLog) do out("  " .. l) end
+end
+
+---------------------------------------------------------------------------
+-- class cooldown / defensive / interrupt / trinket glows (from the original module)
+---------------------------------------------------------------------------
+local function standardGlows(self)
+    local _, class = UnitClass("player")
+    local specIndex = GetSpecializationInfo(GetSpecialization())
+    local specName = specIndex and MaxDps.idtospec[specIndex]
+    local cds = class and specName and MaxDps.classCooldowns[class] and MaxDps.classCooldowns[class][specName]
+    if cds then
+        for _, spellID in pairs(cds.defensive) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowDefensiveHPMidnight(spellID, true) end
+        end
+        for _, spellID in pairs(cds.offensive) do
+            if not managedNames[str(C_Spell.GetSpellName(spellID)) or ""] then
+                if not MaxDps.FrameData.ACSpells or not MaxDps.FrameData.ACSpells[spellID] then
+                    if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowCooldownMidnight(spellID, true) end
+                end
+                if MaxDps.FrameData.ACSpells and MaxDps.FrameData.ACSpells[spellID] and self.Flags[spellID] then
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                    self.Flags[spellID] = nil
+                end
+            elseif self.Flags[spellID] then
+                MaxDps:GlowCooldownMidnight(spellID, false)
+            end
+        end
+    end
+    local kicks = class and specName and MaxDps.classInterrupts[class] and MaxDps.classInterrupts[class][specName]
+    if kicks then
+        for _, spellID in pairs(kicks) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowInteruptMidnight(spellID) end
+        end
+    end
+    local itemID1 = GetInventoryItemID("player", 13)
+    local itemID2 = GetInventoryItemID("player", 14)
+    for itemID, spellID in pairs(usedTrinkets) do
+        if self.Flags[spellID] and itemID1 ~= itemID and itemID2 ~= itemID then
+            MaxDps:GlowCooldownMidnight(spellID, false)
+            self.Flags[spellID] = nil
+            usedTrinkets[itemID] = nil
+        end
+    end
+    if MaxDps.ItemSpells then
+        for itemID, spellID in pairs(MaxDps.ItemSpells) do
+            if itemID1 == itemID or itemID2 == itemID then
+                if GetItemCooldown(itemID) == 0 then
+                    if C_Item.IsUsableItem(itemID) then
+                        MaxDps:GlowCooldownMidnight(spellID, true)
+                        usedTrinkets[itemID] = spellID
+                    end
+                else
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                end
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- rotation
+---------------------------------------------------------------------------
+function Hunter:Marksmanship()
+    standardGlows(self)
+
+    local now = GetTime()
+    local inCombat = InCombatLockdown()
+
+    -- end of the current GCD / cast / channel: a cooldown that is up by then counts as ready
+    local shiftEnd = now
+    local g = safe(C_Spell.GetSpellCooldown, 61304)
+    local gs, gd = g and num(g.startTime), g and num(g.duration)
+    if gs and gd and gs > 0 then shiftEnd = math.max(shiftEnd, gs + gd) end
+    local castName, _, _, _, castEndMS = UnitCastingInfo("player")
+    castName, castEndMS = str(castName), num(castEndMS)
+    if not castName then
+        local chName, _, _, _, chEndMS = UnitChannelInfo("player")
+        castName, castEndMS = str(chName), num(chEndMS)
+    end
+    if castEndMS then shiftEnd = math.max(shiftEnd, castEndMS / 1000) end
+    local shift = shiftEnd - now
+
+    -- spells: your current version, only if known and on your bars
+    local ids, cdRem, cdHow = {}, {}, {}
+    for k in pairs(NAMES) do ids[k] = idOf(k) end
+    local function onBar(id)
+        local bars = MaxDps.Spells
+        if type(bars) ~= "table" or next(bars) == nil then return true end
+        if bars[id] then return true end
+        local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
+        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
+        return (base and bars[base] or over and bars[over]) and true or false
+    end
+    local function have(k) return known(ids[k]) and onBar(ids[k]) end
+    local function usable(k, strict)   -- strict: also needs the Focus now
+        local ok, u, noPower = pcall(C_Spell.IsSpellUsable, ids[k])
+        if not ok or bool(u) ~= false then return true end
+        return not strict and bool(noPower) == true
+    end
+    local function cd(k)
+        if cdRem[k] == nil then
+            local r, how = remainsNow(ids[k], now)
+            cdRem[k] = r or false
+            cdHow[k] = how
+        end
+        return cdRem[k] or nil
+    end
+
+    -- Aimed Shot charges (the one being cast right now is already spent)
+    local aimedCur = chargesOf(ids.AimedShot)
+    if aimedCur and castName == NAMES.AimedShot then aimedCur = math.max(0, aimedCur - 1) end
+
+    local function ready(k)
+        if not have(k) then return false end
+        if castName and castName == NAMES[k] then
+            if k == "AimedShot" then
+                if not (aimedCur and aimedCur >= 1) then return false end
+            elseif k ~= "SteadyShot" then
+                return false
+            end
+        end
+        if not usable(k, FOCUS[k]) then return false end
+        if COOLDOWNS[k] then
+            local r = cd(k)
+            if r == nil then return false end      -- hidden by the game: never guess
+            return r <= shift + 0.05
+        end
+        return true
+    end
+
+    local targets = countTargets()
+    lastTargets = targets
+    local focus = num(UnitPower("player", Enum.PowerType.Focus))
+
+    local tsRem, tsSrc = trueshotRemains(now)
+    local trueshotUp = tsRem > shift
+
+    local precise, preciseSrc = buffState("PreciseShots")
+    if precise == nil then precise, preciseSrc = preciseFlag, "from your casts" end
+    -- the Aimed Shot being cast right now will give Precise Shots
+    if castName == NAMES.AimedShot then precise, preciseSrc = true, "Aimed Shot being cast" end
+
+    local trick, trickSrc = buffState("TrickShots")
+    if trick == nil then trick, trickSrc = trickFlag, "from your casts" end
+
+    local hydra = talented("Hydra")
+    local trickTalent = talented("TrickShots")
+
+    -------------------------------------------------------------------
+    -- shared top of every list
+    -------------------------------------------------------------------
+    local function top()
+        if ready("ExplosiveShot") then return "ExplosiveShot" end                     -- 1
+        if ready("Volley") then return "Volley" end                                   -- 2
+        if ready("Trueshot") and not trueshotUp then return "Trueshot" end            -- 3
+        if trueshotUp and tsRem <= CFG.CHAKRAM_TS_END + shift
+            and ready("MoonlightChakram") then return "MoonlightChakram" end          -- 4
+    end
+    local function lowAimed()
+        if aimedCur then return aimedCur <= CFG.CHAKRAM_AIMED_MAX end
+        return not ready("AimedShot")
+    end
+    local function chakramLow()   -- held during Trueshot for the end of it
+        return not trueshotUp and ready("MoonlightChakram") and lowAimed()
+    end
+
+    -- Single target (spender = Arcane Shot) and Cleave (spender = Multi-Shot)
+    local function standard(spender)
+        local s = top(); if s then return s end
+        if trueshotUp and not precise and ready("AimedShot") then return "AimedShot" end          -- 5
+        if ready("RapidFire") and (trueshotUp or not precise) then return "RapidFire" end         -- 6
+        if precise then
+            if spender == "ArcaneShot" and ready("KillShot") then return "KillShot" end           -- 7 (ST)
+            if ready(spender) then return spender end                                             -- 8 / 7
+        end
+        if ready("AimedShot") then return "AimedShot" end                                         -- 9 / 8
+        if chakramLow() then return "MoonlightChakram" end                                        -- 10 / 9
+        return "SteadyShot"                                                                       -- 11 / 10
+    end
+    -- Trick Shots
+    local function trickList()
+        local s = top(); if s then return s end
+        if precise and ready("MultiShot") then return "MultiShot" end                             -- 5
+        if trick and ready("RapidFire") then return "RapidFire" end                               -- 6
+        if trick and ready("AimedShot") then return "AimedShot" end                               -- 7
+        if CFG.TRICKSHOTS_MULTI and not trick and ready("MultiShot") then return "MultiShot" end  -- apply Trick Shots
+        if chakramLow() then return "MoonlightChakram" end                                        -- 8
+        return "SteadyShot"                                                                       -- 9
+    end
+
+    -- which list
+    local mode = CFG.FORCE_MODE
+    if not mode then
+        if trickTalent and targets >= CFG.TRICKSHOTS_TARGETS then mode = "trick"
+        elseif targets >= CFG.CLEAVE_TARGETS and (hydra or targets >= CFG.TRICKSHOTS_TARGETS) then mode = "cleave"
+        else mode = "st" end
+    end
+
+    local key
+    -- opener, out of combat: Hunter's Mark on the target, then pre-cast Aimed Shot
+    local hasTarget = bool(UnitExists("target")) == true and bool(UnitCanAttack("player", "target")) ~= false
+    if CFG.PRECAST and not inCombat and hasTarget then
+        local mark = safe(C_UnitAuras.GetAuraDataBySpellName, "target", NAMES.HuntersMark, "HARMFUL")
+        if mark == nil and ready("HuntersMark") and castName ~= NAMES.AimedShot then key = "HuntersMark"
+        elseif ready("AimedShot") and castName ~= NAMES.AimedShot then key = "AimedShot" end
+    end
+    if not key then
+        if mode == "trick" then key = trickList()
+        elseif mode == "cleave" then key = standard("MultiShot")
+        else key = standard("ArcaneShot") end
+    end
+    if not have(key) then key = have("SteadyShot") and "SteadyShot" or key end
+
+    local modeText = (mode == "trick" and "AoE - Trick Shots") or (mode == "cleave" and "Cleave - Multi-Shot")
+        or "Single target"
+    if CFG.FORCE_MODE then modeText = modeText .. " (forced)" end
+    if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
+        out(modeText .. " (targets=" .. targets .. ")")
+        lastAnnounced = modeText
+    end
+
+    -- Trueshot also glows on your bar while it's ready and not running (the game hides it on cooldown)
+    if known(ids.Trueshot) then MaxDps:GlowCooldownMidnight(ids.Trueshot, not trueshotUp) end
+
+    local spell = ids[key]
+    local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
+    if over and over ~= 0 and over ~= spell and known(over) then spell = over end
+
+    for k in pairs(COOLDOWNS) do cd(k) end
+    dbg.cd = {}
+    for k, v in pairs(cdRem) do dbg.cd[k] = v or nil end
+    dbg.cdHow = cdHow
+    dbg.targets, dbg.mode, dbg.spell, dbg.focus, dbg.hydra, dbg.trickTalent =
+        targets, mode, spell, focus, hydra, trickTalent
+    dbg.ts, dbg.tsRem, dbg.tsSrc = trueshotUp, tsRem, tsSrc
+    dbg.precise, dbg.preciseSrc, dbg.trick, dbg.trickSrc = precise, preciseSrc, trick, trickSrc
+    dbg.aimedCharges = aimedCur
+
+    MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
+    return spell
+end
