@@ -164,6 +164,7 @@ end
 local fsUntil, ancestorUntil = 0, 0
 local lastAnnounced   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
+local inEncounter = false  -- true from ENCOUNTER_START to ENCOUNTER_END: boss mode stays on for the whole encounter
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -174,15 +175,21 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     local now = GetTime()
     if event == "ENCOUNTER_START" then
         encID, encName = num(a1), str(a2)
+        inEncounter = true
         lastAnnounced = nil
         return
     elseif event == "ENCOUNTER_END" then
         encID, encName = nil, nil
+        inEncounter = false
         return
     end
     if event == "PLAYER_TARGET_CHANGED" then fsUntil = 0 return end
     if event == "PLAYER_REGEN_ENABLED" then
         lastAnnounced = nil
+        -- safety net (e.g. after a /reload mid-fight the end event can be missed): out of combat with no boss frames
+        if inEncounter and bool(UnitExists("boss1")) ~= true then
+            inEncounter, encID, encName = false, nil, nil
+        end
         if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
             CFG.FORCE_TARGETS = nil
             out("combat ended - target count back to auto")
@@ -323,6 +330,9 @@ end
 ---------------------------------------------------------------------------
 local function bossFight()
     if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS, "forced" end
+    -- dungeon / raid boss encounter: boss mode for the whole encounter (target swaps and intermissions
+    -- don't turn it off); it ends when the game ends the encounter (boss dead or reset)
+    if inEncounter then return true, "boss encounter" .. (encName and (": " .. encName) or "") end
     for i = 1, 8 do
         if bool(UnitExists("boss" .. i)) == true then return true, "boss frame" end
     end
