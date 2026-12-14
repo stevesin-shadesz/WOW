@@ -38,6 +38,14 @@ local CFG = {
     ANNOUNCE_SWITCH      = true, -- chat line when switching between 1 / 2 / 3 / 4+ targets
 }
 
+-- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
+-- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.EleEncounter()
+--   aoe4At = n : at n+ targets use the normal 4+ target rotation (Earthquake allowed);
+--                fewer targets keep the boss rules (2-target rules at 2+, single target alone)
+local ENCOUNTERS = {
+    ["The Writhing Coil"] = { aoe4At = 4 },   -- Altar of Fangs
+}
+
 local NAMES = {
     Stormkeeper = "Stormkeeper", AncestralSwiftness = "Ancestral Swiftness", Ascendance = "Ascendance",
     VoltaicBlaze = "Voltaic Blaze", ElementalBlast = "Elemental Blast", LavaBurst = "Lava Burst",
@@ -155,12 +163,23 @@ end
 ---------------------------------------------------------------------------
 local fsUntil, ancestorUntil = 0, 0
 local lastAnnounced   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
+local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
 castWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
-castWatch:SetScript("OnEvent", function(_, event, _, _, sid)
+castWatch:RegisterEvent("ENCOUNTER_START")
+castWatch:RegisterEvent("ENCOUNTER_END")
+castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     local now = GetTime()
+    if event == "ENCOUNTER_START" then
+        encID, encName = num(a1), str(a2)
+        lastAnnounced = nil
+        return
+    elseif event == "ENCOUNTER_END" then
+        encID, encName = nil, nil
+        return
+    end
     if event == "PLAYER_TARGET_CHANGED" then fsUntil = 0 return end
     if event == "PLAYER_REGEN_ENABLED" then
         lastAnnounced = nil
@@ -318,10 +337,34 @@ local function bossFight()
     return false, "trash"
 end
 
+-- per-boss rule for the current fight: matches the encounter name, then the boss frame names
+local function normName(n) return n and n:lower():gsub("[^%a]", "") or nil end
+local ENC_NORM = {}
+for k, v in pairs(ENCOUNTERS) do ENC_NORM[normName(k)] = { name = k, rule = v } end
+local function encounterRule()
+    local e = encName and ENC_NORM[normName(encName)]
+    if e then return e.rule, e.name end
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        e = n and ENC_NORM[normName(n)]
+        if e then return e.rule, e.name end
+    end
+end
+
 ---------------------------------------------------------------------------
 -- commands
 ---------------------------------------------------------------------------
 local dbg = {}
+MaxDps.EleEncounter = function()
+    local names = {}
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        if n then names[#names + 1] = n end
+    end
+    local _, name = encounterRule()
+    out(string.format("encounter=%s (id %s)  boss frames: %s  rule: %s", tostring(encName), tostring(encID),
+        #names > 0 and table.concat(names, ", ") or "none", name or "none (normal boss rules)"))
+end
 MaxDps.EleBoss = function(v)
     CFG.FORCE_BOSS = v
     out("boss mode: " .. (v == nil and "auto" or (v and "forced BOSS" or "forced TRASH")))
@@ -337,6 +380,7 @@ MaxDps.EleDummyMode = function()
 end
 MaxDps.EleDebug = function()
     out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
+    MaxDps.EleEncounter()
     out(string.format("targets=%s branch=%s icon=%s maelstrom=%s fs=%s moving=%s",
         tostring(dbg.targets), tostring(dbg.branch),
         tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
@@ -576,7 +620,9 @@ function Shaman:Elemental()
 
     local isBoss, bossSrc = bossFight()
     local key, branch
-    if isBoss and CFG.BOSS_USES_2T and targets >= 2 then key, branch = aoe2(), "boss (2-target rules)"
+    local encRule, encRuleName = encounterRule()
+    if isBoss and encRule and encRule.aoe4At and targets >= encRule.aoe4At then key, branch = aoe4(), "4+"
+    elseif isBoss and CFG.BOSS_USES_2T and targets >= 2 then key, branch = aoe2(), "boss (2-target rules)"
     elseif isBoss and CFG.BOSS_USES_2T then key, branch = singleTarget(), "ST"
     elseif targets >= 4 then key, branch = aoe4(), "4+"
     elseif targets == 3 then key, branch = aoe3(), "3"
@@ -588,6 +634,7 @@ function Shaman:Elemental()
     local modeText = branch:find("boss") and "Boss fight - 2-target rules"
         or (branch == "ST" and (isBoss and "Boss fight - single target" or "Single target"))
         or ("AoE " .. branch)
+    if isBoss and encRule then modeText = encRuleName .. ": " .. modeText end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
         lastAnnounced = modeText
