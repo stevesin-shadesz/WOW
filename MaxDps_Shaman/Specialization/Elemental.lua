@@ -36,6 +36,7 @@ local CFG = {
                                  -- resets when combat ends, like a forced target count
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when switching between 1 / 2 / 3 / 4+ targets
+    LB_MAX_IN_A_ROW      = 2,    -- never suggest Lava Burst more than this many times in a row (all rotations)
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -162,6 +163,13 @@ end
 -- cast tracking: Flame Shock timer and the Ancestor after Ancestral Swiftness (backups)
 ---------------------------------------------------------------------------
 local fsUntil, ancestorUntil = 0, 0
+local lbStreak = 0   -- Lava Bursts cast in a row; another rotation spell resets it
+-- spells that break a Lava Burst streak (off-GCD spells, trinkets and potions don't)
+local BREAKS_LB_STREAK = {
+    ["Lightning Bolt"] = true, ["Chain Lightning"] = true, ["Earthquake"] = true, ["Elemental Blast"] = true,
+    ["Flame Shock"] = true, ["Voltaic Blaze"] = true, ["Stormkeeper"] = true, ["Earth Shock"] = true,
+    ["Frost Shock"] = true, ["Icefury"] = true, ["Tempest"] = true,
+}
 local lastAnnounced   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
 local inEncounter = false  -- true from ENCOUNTER_START to ENCOUNTER_END: boss mode stays on for the whole encounter
@@ -186,6 +194,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     if event == "PLAYER_TARGET_CHANGED" then fsUntil = 0 return end
     if event == "PLAYER_REGEN_ENABLED" then
         lastAnnounced = nil
+        lbStreak = 0
         -- safety net (e.g. after a /reload mid-fight the end event can be missed): out of combat with no boss frames
         if inEncounter and bool(UnitExists("boss1")) ~= true then
             inEncounter, encID, encName = false, nil, nil
@@ -202,6 +211,11 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     end
     sid = num(sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
+    if name == NAMES.LavaBurst then
+        lbStreak = lbStreak + 1
+    elseif name and BREAKS_LB_STREAK[name] then
+        lbStreak = 0
+    end
     if name == NAMES.FlameShock or name == NAMES.VoltaicBlaze then
         local left = math.max(0, fsUntil - now)
         fsUntil = now + CFG.FS_DURATION + math.min(left, CFG.FS_DURATION * 0.3)
@@ -399,6 +413,7 @@ MaxDps.EleDebug = function()
         tostring(dbg.surge), tostring(dbg.purging), tostring(dbg.flowing), tostring(dbg.overcharge),
         tostring(dbg.skBuff), tostring(dbg.ancestors)))
     out("ancestor source: " .. tostring(dbg.ancestorSrc))
+    out(string.format("lava bursts in a row: %d (max %d)", lbStreak, CFG.LB_MAX_IN_A_ROW))
     local tracked = viewerTrackedNames()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "Stormkeeper", "AncestralSwiftness", "Ascendance", "VoltaicBlaze", "FlameShock", "ElementalBlast", "LavaBurst" }) do
@@ -524,6 +539,11 @@ function Shaman:Elemental()
     local function ready(k)
         if not have(k) then return false end
         if castName and castName == NAMES[k] and k ~= "LavaBurst" then return false end
+        if k == "LavaBurst" then
+            -- no more than LB_MAX_IN_A_ROW Lava Bursts in a row (the one being cast right now counts)
+            local streak = lbStreak + ((castName == NAMES.LavaBurst) and 1 or 0)
+            if streak >= CFG.LB_MAX_IN_A_ROW then return false end
+        end
         local strict = (k == "ElementalBlast" or k == "Earthquake")
         if not usable(k, strict) then return false end
         if COOLDOWNS[k] then
