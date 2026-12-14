@@ -34,6 +34,13 @@ local CFG = {
     ANNOUNCE_SWITCH     = true,  -- chat line when switching single target / AoE
 }
 
+-- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
+-- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.SubEncounter()
+--   aoeAt = n : ignore the boss rules - normal rotation, AoE (with Black Powder) at n+ targets
+local ENCOUNTERS = {
+    ["Lightblossom Trinity"] = { aoeAt = 3 },   -- Blinding Vale
+}
+
 local SB = {
     -- poisons
     InstantPoison   = 315584,
@@ -213,9 +220,20 @@ local function countTargets()
 end
 
 local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
+local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
 local combatWatch = CreateFrame("Frame")
 combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
-combatWatch:SetScript("OnEvent", function()
+combatWatch:RegisterEvent("ENCOUNTER_START")
+combatWatch:RegisterEvent("ENCOUNTER_END")
+combatWatch:SetScript("OnEvent", function(_, event, id, name)
+    if event == "ENCOUNTER_START" then
+        encID, encName = num(id), str(name)
+        lastAoe = nil
+        return
+    elseif event == "ENCOUNTER_END" then
+        encID, encName = nil, nil
+        return
+    end
     lastAoe = nil
     if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
         CFG.FORCE_TARGETS = nil
@@ -243,6 +261,30 @@ local function bossFight()
     end
     return false, "trash"
 end
+-- per-boss rule for the current fight: matches the encounter name, then the boss frame names
+local function normName(n) return n and n:lower():gsub("[^%a]", "") or nil end
+local ENC_NORM = {}
+for k, v in pairs(ENCOUNTERS) do ENC_NORM[normName(k)] = { name = k, rule = v } end
+local function encounterRule()
+    local e = encName and ENC_NORM[normName(encName)]
+    if e then return e.rule, e.name end
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        e = n and ENC_NORM[normName(n)]
+        if e then return e.rule, e.name end
+    end
+end
+MaxDps.SubEncounter = function()
+    local names = {}
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        if n then names[#names + 1] = n end
+    end
+    local _, name = encounterRule()
+    out(string.format("encounter=%s (id %s)  boss frames: %s  rule: %s", tostring(encName), tostring(encID),
+        #names > 0 and table.concat(names, ", ") or "none", name or "none (normal boss rules)"))
+end
+
 MaxDps.SubBoss = function(v)
     CFG.FORCE_BOSS = v
     out("boss mode: " .. (v == nil and "auto" or (v and "forced BOSS" or "forced TRASH")))
@@ -264,6 +306,7 @@ local dbg = {}
 local lastLink, burstButtons = 0, 0   -- burst macro linking (see below)
 MaxDps.SubDebug = function()
     out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
+    MaxDps.SubEncounter()
     out(string.format("targets=%s aoe=%s cp=%s dance=%s blades=%s stealth=%s icon=%s (%s)",
         tostring(dbg.targets), tostring(dbg.aoe), tostring(dbg.cp), tostring(dbg.dance), tostring(dbg.blades),
         tostring(dbg.stealth), tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
@@ -501,7 +544,11 @@ function Rogue:Subtlety()
     local isBoss, bossSrc = bossFight()
     local bossMode = isBoss and CFG.BOSS_RULES
     local aoe, noBlackPowder
-    if bossMode then
+    local encRule, encRuleName = encounterRule()
+    if encRule and encRule.aoeAt then
+        bossMode = false              -- this boss has its own rule: normal rotation, AoE at aoeAt+ targets
+        aoe = targets >= encRule.aoeAt
+    elseif bossMode then
         targets = sureTargets         -- boss fights: only confirmed enemies, so a lone boss stays single target
         aoe = targets >= 2            -- boss + adds: AoE rotation, no Black Powder
         noBlackPowder = true
@@ -510,6 +557,7 @@ function Rogue:Subtlety()
     end
     local mode = aoe and (bossMode and "Boss + adds - AoE without Black Powder" or "AoE")
         or (bossMode and "Boss fight - single target" or "Single target")
+    if encRule then mode = encRuleName .. ": " .. mode end
     if CFG.ANNOUNCE_SWITCH and InCombatLockdown() and mode ~= lastAoe then
         out(mode .. " (targets=" .. targets .. ")")
         lastAoe = mode
