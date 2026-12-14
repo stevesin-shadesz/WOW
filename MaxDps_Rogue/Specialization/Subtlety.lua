@@ -221,6 +221,7 @@ end
 
 local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
+local inEncounter = false  -- true from ENCOUNTER_START to ENCOUNTER_END: boss mode stays on for the whole encounter
 local combatWatch = CreateFrame("Frame")
 combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
 combatWatch:RegisterEvent("ENCOUNTER_START")
@@ -228,13 +229,19 @@ combatWatch:RegisterEvent("ENCOUNTER_END")
 combatWatch:SetScript("OnEvent", function(_, event, id, name)
     if event == "ENCOUNTER_START" then
         encID, encName = num(id), str(name)
+        inEncounter = true
         lastAoe = nil
         return
     elseif event == "ENCOUNTER_END" then
         encID, encName = nil, nil
+        inEncounter = false
         return
     end
     lastAoe = nil
+    -- safety net (e.g. after a /reload mid-fight the end event can be missed): out of combat with no boss frames
+    if inEncounter and bool(UnitExists("boss1")) ~= true then
+        inEncounter, encID, encName = false, nil, nil
+    end
     if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
         CFG.FORCE_TARGETS = nil
         out("combat ended - target count back to auto")
@@ -248,6 +255,9 @@ end)
 -- boss detection: an encounter boss frame is up, or your target is a boss
 local function bossFight()
     if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS, "forced" end
+    -- dungeon / raid boss encounter: boss mode for the whole encounter (target swaps and intermissions
+    -- don't turn it off); it ends when the game ends the encounter (boss dead or reset)
+    if inEncounter then return true, "boss encounter" .. (encName and (": " .. encName) or "") end
     for i = 1, 8 do
         if bool(UnitExists("boss" .. i)) == true then return true, "boss frame" end
     end
