@@ -36,7 +36,7 @@ local CFG = {
                                  -- resets when combat ends, like a forced target count
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when switching between 1 / 2 / 3 / 4+ targets
-    LB_MAX_IN_A_ROW      = 2,    -- never suggest Lava Burst more than this many times in a row (all rotations)
+    LB_MAX_IN_A_ROW      = 2,    -- Lava Burst at most this many times in a row (all rotations), unless Lava Surge procs
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -413,7 +413,7 @@ MaxDps.EleDebug = function()
         tostring(dbg.surge), tostring(dbg.purging), tostring(dbg.flowing), tostring(dbg.overcharge),
         tostring(dbg.skBuff), tostring(dbg.ancestors)))
     out("ancestor source: " .. tostring(dbg.ancestorSrc))
-    out(string.format("lava bursts in a row: %d (max %d)", lbStreak, CFG.LB_MAX_IN_A_ROW))
+    out(string.format("lava bursts in a row: %d (max %d, Lava Surge ignores the limit)", lbStreak, CFG.LB_MAX_IN_A_ROW))
     local tracked = viewerTrackedNames()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "Stormkeeper", "AncestralSwiftness", "Ascendance", "VoltaicBlaze", "FlameShock", "ElementalBlast", "LavaBurst" }) do
@@ -540,9 +540,10 @@ function Shaman:Elemental()
         if not have(k) then return false end
         if castName and castName == NAMES[k] and k ~= "LavaBurst" then return false end
         if k == "LavaBurst" then
-            -- no more than LB_MAX_IN_A_ROW Lava Bursts in a row (the one being cast right now counts)
+            -- no more than LB_MAX_IN_A_ROW Lava Bursts in a row (the one being cast right now counts),
+            -- unless Lava Surge has procced: then it's always allowed
             local streak = lbStreak + ((castName == NAMES.LavaBurst) and 1 or 0)
-            if streak >= CFG.LB_MAX_IN_A_ROW then return false end
+            if streak >= CFG.LB_MAX_IN_A_ROW and not lavaSurge then return false end
         end
         local strict = (k == "ElementalBlast" or k == "Earthquake")
         if not usable(k, strict) then return false end
