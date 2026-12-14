@@ -1,0 +1,12 @@
+## Interface: 120105
+## Title: HolyPaladinAssist
+## Notes: Shows when your Holy Paladin cooldowns are available.
+## Author: You
+## Version: 0.1.0
+## SavedVariables: HolyPaladinAssistDB
+## IconTexture: 135920
+## Category: Combat
+
+Spells.lua
+Core.lua
+Config.lua

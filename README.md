@@ -12,6 +12,9 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 ## DPSChat addon
 `DPSChat/` - sends MaxDPS messages to a chat tab named "DPS". Copy the folder into `Interface\AddOns\`.
 
+## HolyPaladinAssist addon
+`HolyPaladinAssist/` - shows Holy Paladin cooldowns as icons that glow when ready and grey out with a countdown while on cooldown. Copy the folder into `Interface\AddOns\`, then `/reload`. `/hpa` opens options, `/hpa unlock` to move, `/hpa test` to preview, `/hpa help` for commands. The spell list is in `HolyPaladinAssist/Spells.lua`.
+
 ## Old custom rotations (no longer used)
 `CustomRotations/` - the earlier MaxDPS custom-rotation versions, kept for reference. Keep them disabled.
 
