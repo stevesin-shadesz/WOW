@@ -2,7 +2,7 @@
 ## Title: HolyPaladinAssist
 ## Notes: Shows when your Holy Paladin cooldowns are available.
 ## Author: You
-## Version: 0.1.0
+## Version: 0.2.0
 ## SavedVariables: HolyPaladinAssistDB
 ## IconTexture: 135920
 ## Category: Combat
