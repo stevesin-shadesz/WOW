@@ -45,6 +45,7 @@ local CFG = {
 --                fewer targets keep the boss rules (2-target rules at 2+, single target alone)
 local ENCOUNTERS = {
     ["The Writhing Coil"] = { aoe4At = 4 },   -- Altar of Fangs
+    ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
 }
 
 local NAMES = {
