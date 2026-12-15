@@ -46,6 +46,7 @@ local CFG = {
 local ENCOUNTERS = {
     ["The Writhing Coil"] = { aoe4At = 4 },   -- Altar of Fangs
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
+    ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
 }
 
 local NAMES = {
