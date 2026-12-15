@@ -45,6 +45,7 @@ local CFG = {
 --                fewer targets keep the boss rules (2-target rules at 2+, single target alone)
 local ENCOUNTERS = {
     ["The Writhing Coil"] = { aoe4At = 4 },   -- Altar of Fangs
+    ["Uncoiled Writhe"]   = { aoe4At = 4, label = "The Writhing Coil" },  -- its split adds' boss frames (backup)
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
     ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
 }
@@ -369,11 +370,11 @@ local ENC_NORM = {}
 for k, v in pairs(ENCOUNTERS) do ENC_NORM[normName(k)] = { name = k, rule = v } end
 local function encounterRule()
     local e = encName and ENC_NORM[normName(encName)]
-    if e then return e.rule, e.name end
+    if e then return e.rule, e.rule.label or e.name end
     for i = 1, 8 do
         local n = str(safe(UnitName, "boss" .. i))
         e = n and ENC_NORM[normName(n)]
-        if e then return e.rule, e.name end
+        if e then return e.rule, e.rule.label or e.name end
     end
 end
 

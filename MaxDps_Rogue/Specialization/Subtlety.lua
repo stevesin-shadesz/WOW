@@ -37,8 +37,11 @@ local CFG = {
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.SubEncounter()
 --   aoeAt = n : ignore the boss rules - normal rotation, AoE (with Black Powder) at n+ targets
+local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }   -- The Blinding Vale
 local ENCOUNTERS = {
-    ["Lightblossom Trinity"] = { aoeAt = 3 },   -- Blinding Vale
+    ["Lightblossom Trinity"] = TRINITY,
+    -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
+    ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
 }
 
 local SB = {
@@ -277,11 +280,11 @@ local ENC_NORM = {}
 for k, v in pairs(ENCOUNTERS) do ENC_NORM[normName(k)] = { name = k, rule = v } end
 local function encounterRule()
     local e = encName and ENC_NORM[normName(encName)]
-    if e then return e.rule, e.name end
+    if e then return e.rule, e.rule.label or e.name end
     for i = 1, 8 do
         local n = str(safe(UnitName, "boss" .. i))
         e = n and ENC_NORM[normName(n)]
-        if e then return e.rule, e.name end
+        if e then return e.rule, e.rule.label or e.name end
     end
 end
 MaxDps.SubEncounter = function()
