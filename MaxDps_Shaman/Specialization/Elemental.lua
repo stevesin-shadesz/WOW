@@ -48,6 +48,7 @@ local ENCOUNTERS = {
     ["Uncoiled Writhe"]   = { aoe4At = 4, label = "The Writhing Coil" },  -- its split adds' boss frames (backup)
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
     ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
+    ["Avatar of Sethraliss"] = { aoe4At = 4 },  -- Temple of Sethraliss
 }
 
 local NAMES = {
