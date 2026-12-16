@@ -2,11 +2,12 @@
 
 ## Modified MaxDPS class modules (in use)
 Copy over the files of the same name in `World of Warcraft\_retail_\Interface\AddOns\`, then `/reload`.
-Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman / MaxDps_Hunter updates.
+Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman / MaxDps_Hunter / MaxDps_Paladin updates.
 
 - `MaxDps_Rogue/Specialization/Subtlety.lua` - Subtlety Rogue. Commands: `/run MaxDps.SubDebug()`, `SubTargets(n)`, `SubBoss(true|false|nil)`, `SubDummyMode()`, `SubEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Shaman/Specialization/Elemental.lua` - Elemental Shaman. Commands: `/run MaxDps.EleDebug()`, `EleTargets(n)`, `EleBoss(true|false|nil)`, `EleDummyMode()`, `EleEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Hunter/Specialization/Marksmanship.lua` - Marksmanship Hunter (Sentinel). Commands: `/run MaxDps.MMDebug()`, `MMTargets(n)`, `MMMode("st"|"cleave"|"trick"|nil)`, `MMDummyMode()`
+- `MaxDps_Paladin/Specialization/Retribution.lua` - Retribution Paladin. Commands: `/run MaxDps.RetDebug()`, `RetTargets(n)`, `RetBoss(true|false|nil)`, `RetDummyMode()`, `RetEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `*.original.lua` - the unmodified MaxDPS versions, to switch back.
 
 ## DPSChat addon

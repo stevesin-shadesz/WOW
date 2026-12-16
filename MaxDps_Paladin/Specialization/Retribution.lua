@@ -1,0 +1,631 @@
+local _, addonTable = ...
+local Paladin = addonTable.Paladin
+local MaxDps = _G.MaxDps
+if not MaxDps then return end
+
+--[[ Retribution Paladin for MaxDps_Paladin (Midnight) - modified module.
+     Replaces MaxDps_Paladin\Specialization\Retribution.lua. Turn OFF any Retribution custom rotation.
+
+     * Main icon: the opener, then the single target (1 target) or AoE (2+ targets) priority.
+       Cooldowns (Avenging Wrath, Execution Sentence, Wake of Ashes, Divine Toll, Blade of Justice,
+       Hammer of Wrath, Judgment) are only suggested when the GAME says they're ready - never guessed.
+     * Opener: Blade of Justice > Avenging Wrath > Execution Sentence > Wake of Ashes > Final Verdict >
+       Final Verdict (Divine Storm on AoE) > Divine Toll. Each step moves on when you cast it; a step
+       whose spell isn't ready or usable is skipped. It ends after Divine Toll or OPENER_MAX seconds.
+     * Buffs in combat: put Divine Arbiter, Art of War, Empyrean Legacy and Avenging Wrath in
+       Blizzard's Cooldown Manager (Tracked Buffs).
+
+     Commands: /run MaxDps.RetTargets(n) (nil = auto)   /run MaxDps.RetDummyMode()   /run MaxDps.RetDebug()
+               /run MaxDps.RetBoss(true|false|nil)   /run MaxDps.RetEncounter()
+]]
+
+local CFG = {
+    AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
+    OPENER               = true, -- play the opener at the start of each fight
+    OPENER_MAX           = 15,   -- the opener ends this many seconds into combat at the latest
+    AW_DURATION          = 20,   -- Avenging Wrath backup timer when the buff can't be read (sec)
+    AOW_STACKS           = 2,    -- Blade of Justice step: this many Art of War stacks
+    HOW_CHARGES          = 2,    -- Hammer of Wrath step: this many charges
+    RANGE_SPELL          = "Hammer of Justice", -- enemies must be in range of this spell to count (10 yd)
+    REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
+    COUNT_ONLY_DAMAGED   = true, -- skip full-health enemies (idle packs) when health is readable
+    COUNT_SMOOTH         = 2,    -- use the highest count seen in the last N seconds (stops flicker)
+    FORCE_TARGETS        = nil,  -- a number forces the target count
+    FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
+    FORCE_CLEARS_AFTER_COMBAT = true,
+    ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
+}
+
+-- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
+-- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.RetEncounter()
+--   aoeAt = n        : AoE priority at n+ targets in this fight
+--   singleTarget = true : always the single target priority in this fight
+local ENCOUNTERS = {
+}
+
+local NAMES = {
+    BladeOfJustice = "Blade of Justice", AvengingWrath = "Avenging Wrath", ExecutionSentence = "Execution Sentence",
+    WakeOfAshes = "Wake of Ashes", FinalVerdict = "Final Verdict", DivineStorm = "Divine Storm",
+    DivineToll = "Divine Toll", HammerOfWrath = "Hammer of Wrath", Judgment = "Judgment",
+}
+local FALLBACK_ID = {
+    BladeOfJustice = 184575, AvengingWrath = 31884, ExecutionSentence = 343527, WakeOfAshes = 255937,
+    FinalVerdict = 383328, DivineStorm = 53385, DivineToll = 375576, HammerOfWrath = 24275, Judgment = 20271,
+}
+local AURAS = {
+    DivineArbiter = "Divine Arbiter", ArtOfWar = "Art of War", EmpyreanLegacy = "Empyrean Legacy",
+    AvengingWrath = "Avenging Wrath", Crusade = "Crusade",
+}
+-- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
+local managedNames = { ["Avenging Wrath"] = true, ["Crusade"] = true, ["Execution Sentence"] = true,
+                       ["Divine Toll"] = true, ["Wake of Ashes"] = true }
+-- spells with a cooldown / charges: only suggested when the game says they're ready
+local COOLDOWNS = { BladeOfJustice = true, AvengingWrath = true, ExecutionSentence = true, WakeOfAshes = true,
+                    DivineToll = true, HammerOfWrath = true, Judgment = true }
+-- Holy Power spenders: need the Holy Power now
+local SPENDERS = { FinalVerdict = true, DivineStorm = true }
+
+local GetItemCooldown = C_Item.GetItemCooldown
+local usedTrinkets = {}
+
+---------------------------------------------------------------------------
+-- secret-safe helpers
+---------------------------------------------------------------------------
+local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
+local function num(v) if type(v) == "number" and not isSecret(v) then return v end end
+local function str(v) if type(v) == "string" and not isSecret(v) then return v end end
+local function bool(v) if type(v) == "boolean" and not isSecret(v) then return v end end
+local function safe(f, ...)
+    local ok, a = pcall(f, ...)
+    if ok then return a end
+end
+local function out(msg) MaxDps:Print("|cff33ff99RetRot|r " .. msg, "info") end
+
+
+local function idOf(key)
+    local info = safe(C_Spell.GetSpellInfo, NAMES[key])
+    return (info and num(info.spellID)) or FALLBACK_ID[key]
+end
+local function known(id)
+    return id and (safe(IsSpellKnownOrOverridesKnown, id) == true or safe(IsPlayerSpell, id) == true) or false
+end
+
+---------------------------------------------------------------------------
+-- buffs: real aura API when readable, else Blizzard's Cooldown Manager icons
+---------------------------------------------------------------------------
+local function viewerBuffActive(name)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return nil end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                if sid and str(C_Spell.GetSpellName(sid)) == name and bool(item.isActive) == true then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+-- names of the buffs Blizzard's Cooldown Manager is tracking right now (for RetDebug)
+local function viewerTrackedNames()
+    local cv, names = C_CooldownViewer, {}
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return names end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                local n = sid and str(C_Spell.GetSpellName(sid))
+                if n then names[#names + 1] = n .. (bool(item.isActive) == true and "(on)" or "") end
+            end
+        end
+    end
+    return names
+end
+
+-- any active Cooldown Manager buff whose name contains this text
+local function viewerBuffMatching(text)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return false end
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                local n = sid and str(C_Spell.GetSpellName(sid))
+                if n and n:find(text) and bool(item.isActive) == true then return true, n end
+            end
+        end
+    end
+    return false
+end
+
+
+-- returns up (true/false), stacks (number or nil)
+local function buff(key)
+    local name = AURAS[key]
+    local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+    if a ~= nil and not isSecret(a) then return true, num(a.applications) end
+    if a == nil and not InCombatLockdown() then return false, 0 end
+    return viewerBuffActive(name) == true, nil
+end
+
+---------------------------------------------------------------------------
+-- cast tracking: opener steps, Avenging Wrath backup timer, encounters, combat start
+---------------------------------------------------------------------------
+local OPENER_STEPS = { "BladeOfJustice", "AvengingWrath", "ExecutionSentence", "WakeOfAshes",
+                       "FinalVerdict", "Spender", "DivineToll" }   -- "Spender": Final Verdict, Divine Storm on AoE
+local openerStep, combatStart, awUntil = 1, nil, 0
+local lastAnnounced
+local encName, encID
+local inEncounter = false
+local castWatch = CreateFrame("Frame")
+castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+castWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+castWatch:RegisterEvent("ENCOUNTER_START")
+castWatch:RegisterEvent("ENCOUNTER_END")
+castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
+    local now = GetTime()
+    if event == "ENCOUNTER_START" then
+        encID, encName = num(a1), str(a2)
+        inEncounter = true
+        lastAnnounced = nil
+        return
+    elseif event == "ENCOUNTER_END" then
+        encID, encName = nil, nil
+        inEncounter = false
+        return
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        combatStart = now
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        lastAnnounced = nil
+        openerStep, combatStart = 1, nil
+        if inEncounter and bool(UnitExists("boss1")) ~= true then
+            inEncounter, encID, encName = false, nil, nil
+        end
+        if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_TARGETS then
+            CFG.FORCE_TARGETS = nil
+            out("combat ended - target count back to auto")
+        end
+        if CFG.FORCE_CLEARS_AFTER_COMBAT and CFG.FORCE_BOSS ~= nil then
+            CFG.FORCE_BOSS = nil
+            out("combat ended - boss mode back to auto")
+        end
+        return
+    end
+    sid = num(sid)
+    local name = sid and str(C_Spell.GetSpellName(sid))
+    if not name then return end
+    if name == NAMES.AvengingWrath or name == "Crusade" then awUntil = now + CFG.AW_DURATION end
+    -- opener: the step you just cast is done
+    local step = OPENER_STEPS[openerStep]
+    if step then
+        local match = (step == "Spender") and (name == NAMES.FinalVerdict or name == NAMES.DivineStorm)
+            or name == NAMES[step]
+        if match then openerStep = openerStep + 1 end
+    end
+end)
+
+---------------------------------------------------------------------------
+-- cooldowns straight from the game. nil = the game hides it (then it is NOT suggested)
+---------------------------------------------------------------------------
+local function remainsNow(id, now)
+    -- returns: seconds left (0 = ready, 999 = on cooldown, time unknown) or nil (no idea), and how it knows
+    local ch = safe(C_Spell.GetSpellCharges, id)
+    if ch then
+        local cur, mx = num(ch.currentCharges), num(ch.maxCharges)
+        if cur and mx and mx > 1 then
+            if cur >= 1 then return 0, "charges" end
+            local s0, d0 = num(ch.cooldownStartTime), num(ch.cooldownDuration)
+            if s0 and d0 then return (s0 > 0) and math.max(0, s0 + d0 - now) or 0, "charges" end
+        end
+    end
+    local c = safe(C_Spell.GetSpellCooldown, id)
+    if c then
+        if bool(c.isEnabled) == false then return 999, "waiting to start" end
+        local s0, d0 = num(c.startTime), num(c.duration)
+        if s0 and d0 then
+            if s0 <= 0 or d0 <= 1.5 then return 0, "cooldown time" end
+            return math.max(0, s0 + d0 - now), "cooldown time"
+        end
+        -- exact time hidden: the game may still say whether it's on cooldown
+        if bool(c.isOnGCD) == true then return 0, "only the GCD" end
+        local active = bool(c.isActive)
+        if active == false then return 0, "not active" end
+        if active == true then return 999, "on cooldown (time hidden)" end
+    end
+    -- last resort: Blizzard's own suggestion only shows spells that are ready
+    local nextSpell = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
+        and num(safe(C_AssistedCombat.GetNextCastSpell, false))
+    if nextSpell and nextSpell == id then return 0, "Blizzard suggests it" end
+    return nil, "hidden"
+end
+
+
+---------------------------------------------------------------------------
+-- target counting (nameplates, range, in combat, damaged; dummies always count)
+---------------------------------------------------------------------------
+local countHistory, unitLog, plateUnits = {}, {}, {}
+local plateWatch = CreateFrame("Frame")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+plateWatch:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+plateWatch:SetScript("OnEvent", function(_, event, unit)
+    local u = str(unit)
+    if u then plateUnits[u] = (event == "NAME_PLATE_UNIT_ADDED") or nil end
+end)
+
+local function smoothCount(n, now)
+    countHistory[#countHistory + 1] = { t = now, n = n }
+    local best, keep = n, {}
+    for _, e in ipairs(countHistory) do
+        if now - e.t <= CFG.COUNT_SMOOTH then
+            keep[#keep + 1] = e
+            if e.n > best then best = e.n end
+        end
+    end
+    countHistory = keep
+    return best
+end
+
+local function countTargets()
+    if CFG.FORCE_TARGETS then return CFG.FORCE_TARGETS end
+    wipe(unitLog)
+    local units = {}
+    for u in pairs(plateUnits) do units[u] = true end
+    local plates = (C_NamePlate and C_NamePlate.GetNamePlates and safe(C_NamePlate.GetNamePlates)) or {}
+    for _, plate in ipairs(plates) do
+        local u = str(plate.namePlateUnitToken)
+        if u then units[u] = true end
+    end
+    for i = 1, 40 do
+        local u = "nameplate" .. i
+        if bool(UnitExists(u)) == true then units[u] = true end
+    end
+    local n, bosses = 0, 0
+    for u in pairs(units) do
+        if bool(UnitExists(u)) ~= false then
+            local attackable = bool(UnitCanAttack("player", u))
+            local dead = bool(UnitIsDead(u))
+            local inRange = C_Spell.IsSpellInRange and bool(safe(C_Spell.IsSpellInRange, CFG.RANGE_SPELL, u))
+            local fighting = bool(UnitAffectingCombat(u))
+            local isTarget = bool(UnitIsUnit(u, "target")) == true
+            local uname = str(UnitName(u))
+            local dummy = uname and uname:find("Dummy") ~= nil
+            local engaged = dummy or not (CFG.REQUIRE_IN_COMBAT and fighting == false and not isTarget)
+            local hp, hpMax = num(UnitHealth(u)), num(UnitHealthMax(u))
+            if hp and hp <= 0 then dead = true end
+            if CFG.COUNT_ONLY_DAMAGED and not dummy and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
+                engaged = false
+            end
+            local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
+            if counted then n = n + 1 end
+            unitLog[#unitLog + 1] = string.format("%s %s: counted=%s inCombat=%s inRange=%s hp=%s/%s",
+                u, uname or "?", tostring(counted), tostring(fighting), tostring(inRange), tostring(hp), tostring(hpMax))
+        end
+    end
+    for i = 1, 8 do
+        -- friendly boss frames (e.g. Avatar of Sethraliss, a boss you heal) don't count as targets
+        local bu = "boss" .. i
+        if bool(UnitExists(bu)) == true and bool(UnitCanAttack("player", bu)) ~= false then bosses = bosses + 1 end
+    end
+    return smoothCount(math.max(n, bosses, 1), GetTime())
+end
+
+
+---------------------------------------------------------------------------
+-- boss detection: a boss encounter, an encounter boss frame, or your target is a boss
+---------------------------------------------------------------------------
+local function bossFight()
+    if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS, "forced" end
+    -- dungeon / raid boss encounter: boss mode for the whole encounter (target swaps and intermissions
+    -- don't turn it off); it ends when the game ends the encounter (boss dead or reset)
+    if inEncounter then return true, "boss encounter" .. (encName and (": " .. encName) or "") end
+    for i = 1, 8 do
+        if bool(UnitExists("boss" .. i)) == true then return true, "boss frame" end
+    end
+    -- a boss-level target only counts if it's actually in combat: training dummies and golems
+    -- never report combat, so they stay "trash" (force with /run MaxDps.RetBoss(true) to test)
+    local tName = str(safe(UnitName, "target"))
+    local isDummy = tName and (tName:find("Dummy") or tName:find("Golem")) and true or false
+    if not isDummy and bool(safe(UnitAffectingCombat, "target")) ~= false then
+        if str(safe(UnitClassification, "target")) == "worldboss" then return true, "target is a boss" end
+        if safe(UnitIsBossMob, "target") == true then return true, "target is a boss" end
+    end
+    return false, "trash"
+end
+
+-- per-boss rule for the current fight: matches the encounter name, then the boss frame names
+local function normName(n) return n and n:lower():gsub("[^%a]", "") or nil end
+local ENC_NORM = {}
+for k, v in pairs(ENCOUNTERS) do ENC_NORM[normName(k)] = { name = k, rule = v } end
+local function encounterRule()
+    local e = encName and ENC_NORM[normName(encName)]
+    if e then return e.rule, e.rule.label or e.name end
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        e = n and ENC_NORM[normName(n)]
+        if e then return e.rule, e.rule.label or e.name end
+    end
+end
+
+
+---------------------------------------------------------------------------
+-- commands
+---------------------------------------------------------------------------
+local dbg = {}
+MaxDps.RetBoss = function(v)
+    CFG.FORCE_BOSS = v
+    out("boss mode: " .. (v == nil and "auto" or (v and "forced BOSS" or "forced TRASH")))
+end
+MaxDps.RetTargets = function(n)
+    CFG.FORCE_TARGETS = tonumber(n)
+    out("target count: " .. (CFG.FORCE_TARGETS and ("forced " .. CFG.FORCE_TARGETS) or "auto"))
+end
+MaxDps.RetDummyMode = function()
+    CFG.REQUIRE_IN_COMBAT = not CFG.REQUIRE_IN_COMBAT
+    CFG.COUNT_ONLY_DAMAGED = CFG.REQUIRE_IN_COMBAT
+    out("dummy mode " .. (CFG.REQUIRE_IN_COMBAT and "OFF" or "ON (counts enemies that aren't in combat)"))
+end
+MaxDps.RetEncounter = function()
+    local names = {}
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        if n then names[#names + 1] = n end
+    end
+    local _, name = encounterRule()
+    out(string.format("encounter=%s (id %s)  boss frames: %s  rule: %s", tostring(encName), tostring(encID),
+        #names > 0 and table.concat(names, ", ") or "none", name or "none"))
+end
+MaxDps.RetDebug = function()
+    out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
+    MaxDps.RetEncounter()
+    out(string.format("targets=%s list=%s icon=%s holyPower=%s opener step=%s",
+        tostring(dbg.targets), tostring(dbg.list),
+        tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
+        tostring(dbg.hp), tostring(dbg.opener)))
+    out(string.format("buffs: avengingWrath=%s divineArbiter=%s artOfWar=%s (stacks %s) empyreanLegacy=%s  hammerOfWrath charges=%s",
+        tostring(dbg.aw), tostring(dbg.arbiter), tostring(dbg.aow), tostring(dbg.aowStacks),
+        tostring(dbg.empyrean), tostring(dbg.howCharges)))
+    local tracked = viewerTrackedNames()
+    out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
+    for _, k in ipairs({ "AvengingWrath", "ExecutionSentence", "WakeOfAshes", "DivineToll", "BladeOfJustice", "HammerOfWrath", "Judgment" }) do
+        local r = dbg.cd and dbg.cd[k]
+        out(string.format("  %s [%s]: %s", k, tostring(dbg.cdHow and dbg.cdHow[k]), r == nil and "hidden by game (not suggested)" or
+            (r <= 0 and "ready" or (r >= 999 and "on cooldown" or string.format("%.1fs left", r)))))
+    end
+    for _, l in ipairs(unitLog) do out("  " .. l) end
+end
+
+---------------------------------------------------------------------------
+-- class cooldown / defensive / interrupt / trinket glows (from the original module)
+---------------------------------------------------------------------------
+local function standardGlows(self)
+    local _, class = UnitClass("player")
+    local specIndex = GetSpecializationInfo(GetSpecialization())
+    local specName = specIndex and MaxDps.idtospec[specIndex]
+    local cds = class and specName and MaxDps.classCooldowns[class] and MaxDps.classCooldowns[class][specName]
+    if cds then
+        for _, spellID in pairs(cds.defensive) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowDefensiveHPMidnight(spellID, true) end
+        end
+        for _, spellID in pairs(cds.offensive) do
+            if not managedNames[str(C_Spell.GetSpellName(spellID)) or ""] then
+                if not MaxDps.FrameData.ACSpells or not MaxDps.FrameData.ACSpells[spellID] then
+                    if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowCooldownMidnight(spellID, true) end
+                end
+                if MaxDps.FrameData.ACSpells and MaxDps.FrameData.ACSpells[spellID] and self.Flags[spellID] then
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                    self.Flags[spellID] = nil
+                end
+            elseif self.Flags[spellID] then
+                MaxDps:GlowCooldownMidnight(spellID, false)
+            end
+        end
+    end
+    local kicks = class and specName and MaxDps.classInterrupts[class] and MaxDps.classInterrupts[class][specName]
+    if kicks then
+        for _, spellID in pairs(kicks) do
+            if MaxDps:CheckSpellUsable(spellID) then MaxDps:GlowInteruptMidnight(spellID) end
+        end
+    end
+    local itemID1 = GetInventoryItemID("player", 13)
+    local itemID2 = GetInventoryItemID("player", 14)
+    for itemID, spellID in pairs(usedTrinkets) do
+        if self.Flags[spellID] and itemID1 ~= itemID and itemID2 ~= itemID then
+            MaxDps:GlowCooldownMidnight(spellID, false)
+            self.Flags[spellID] = nil
+            usedTrinkets[itemID] = nil
+        end
+    end
+    if MaxDps.ItemSpells then
+        for itemID, spellID in pairs(MaxDps.ItemSpells) do
+            if itemID1 == itemID or itemID2 == itemID then
+                if GetItemCooldown(itemID) == 0 then
+                    if C_Item.IsUsableItem(itemID) then
+                        MaxDps:GlowCooldownMidnight(spellID, true)
+                        usedTrinkets[itemID] = spellID
+                    end
+                else
+                    MaxDps:GlowCooldownMidnight(spellID, false)
+                end
+            end
+        end
+    end
+end
+
+
+---------------------------------------------------------------------------
+-- rotation
+---------------------------------------------------------------------------
+function Paladin:Retribution()
+    standardGlows(self)
+
+    local now = GetTime()
+    local inCombat = InCombatLockdown()
+
+    -- end of the current GCD / cast: a cooldown that is up by then counts as ready (spell queue)
+    local shiftEnd = now
+    local g = safe(C_Spell.GetSpellCooldown, 61304)
+    local gs, gd = g and num(g.startTime), g and num(g.duration)
+    if gs and gd and gs > 0 then shiftEnd = math.max(shiftEnd, gs + gd) end
+    local castName, _, _, _, castEndMS = UnitCastingInfo("player")
+    castName, castEndMS = str(castName), num(castEndMS)
+    if castEndMS then shiftEnd = math.max(shiftEnd, castEndMS / 1000) end
+    local shift = shiftEnd - now
+
+    -- spells: your current version, only if known and on your bars
+    local ids, cdRem, cdHow = {}, {}, {}
+    for k in pairs(NAMES) do ids[k] = idOf(k) end
+    local function onBar(id)
+        local bars = MaxDps.Spells
+        if type(bars) ~= "table" or next(bars) == nil then return true end
+        if bars[id] then return true end
+        local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
+        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
+        return (base and bars[base] or over and bars[over]) and true or false
+    end
+    local function have(k) return known(ids[k]) and onBar(ids[k]) end
+    local function usable(k, strict)   -- strict: also needs the Holy Power now
+        local ok, u, noPower = pcall(C_Spell.IsSpellUsable, ids[k])
+        if not ok or bool(u) ~= false then return true end
+        return not strict and bool(noPower) == true
+    end
+    local function cd(k)
+        if cdRem[k] == nil then
+            local r, how = remainsNow(ids[k], now)
+            cdRem[k] = r or false
+            cdHow[k] = how
+        end
+        return cdRem[k] or nil
+    end
+    local function ready(k)
+        if not have(k) then return false end
+        if castName and castName == NAMES[k] then return false end
+        if not usable(k, SPENDERS[k]) then return false end
+        if COOLDOWNS[k] then
+            local r = cd(k)
+            if r == nil then return false end      -- hidden by the game: never guess
+            return r <= shift + 0.05
+        end
+        return true
+    end
+
+    local targets = countTargets()
+    local hp = num(UnitPower("player", Enum.PowerType.HolyPower))
+    local hp5 = hp ~= nil and hp >= 5
+
+    local awUp = buff("AvengingWrath") or buff("Crusade")
+    if not awUp and now < awUntil then awUp = true end
+    local arbiter = buff("DivineArbiter")
+    local aow, aowStacks = buff("ArtOfWar")
+    local aow2 = aow and aowStacks ~= nil and aowStacks >= CFG.AOW_STACKS
+    local empyrean = buff("EmpyreanLegacy")
+    local howCharges = nil
+    do
+        local ch = safe(C_Spell.GetSpellCharges, ids.HammerOfWrath)
+        howCharges = ch and num(ch.currentCharges) or nil
+    end
+    local how2 = howCharges ~= nil and howCharges >= CFG.HOW_CHARGES
+
+    local function singleTarget()
+        if ready("AvengingWrath") and not awUp then return "AvengingWrath" end               -- 1
+        if ready("ExecutionSentence") then return "ExecutionSentence" end                    -- 2
+        if arbiter and hp5 and ready("DivineStorm") then return "DivineStorm" end            -- 3
+        if hp5 and ready("FinalVerdict") then return "FinalVerdict" end                      -- 4
+        if ready("WakeOfAshes") then return "WakeOfAshes" end                                -- 5
+        if ready("DivineToll") then return "DivineToll" end                                  -- 6
+        if aow2 and not awUp and ready("BladeOfJustice") then return "BladeOfJustice" end    -- 7
+        if how2 and ready("HammerOfWrath") then return "HammerOfWrath" end                   -- 8
+        if arbiter and ready("DivineStorm") then return "DivineStorm" end                    -- 9
+        if ready("FinalVerdict") then return "FinalVerdict" end                              -- 10
+        if ready("HammerOfWrath") then return "HammerOfWrath" end                            -- 11
+        if ready("BladeOfJustice") then return "BladeOfJustice" end                          -- 12
+        if ready("Judgment") then return "Judgment" end                                      -- 13
+    end
+    local function aoe()
+        if ready("AvengingWrath") and not awUp then return "AvengingWrath" end               -- 1
+        if ready("ExecutionSentence") then return "ExecutionSentence" end                    -- 2
+        if arbiter and hp5 and ready("FinalVerdict") then return "FinalVerdict" end          -- 3
+        if hp5 and ready("DivineStorm") then return "DivineStorm" end                        -- 4
+        if ready("WakeOfAshes") then return "WakeOfAshes" end                                -- 5
+        if ready("DivineToll") then return "DivineToll" end                                  -- 6
+        if aow2 and not awUp and ready("BladeOfJustice") then return "BladeOfJustice" end    -- 7
+        if how2 and ready("HammerOfWrath") then return "HammerOfWrath" end                   -- 8
+        if empyrean and ready("FinalVerdict") then return "FinalVerdict" end                 -- 9
+        if ready("DivineStorm") then return "DivineStorm" end                                -- 10
+        if ready("HammerOfWrath") then return "HammerOfWrath" end                            -- 11
+        if ready("BladeOfJustice") then return "BladeOfJustice" end                          -- 12
+        if ready("Judgment") then return "Judgment" end                                      -- 13
+    end
+
+    local isBoss, bossSrc = bossFight()
+    local rule, ruleName = encounterRule()
+    if not isBoss then rule, ruleName = nil, nil end
+    local isAoe
+    if rule and rule.singleTarget then isAoe = false
+    elseif rule and rule.aoeAt then isAoe = targets >= rule.aoeAt
+    else isAoe = targets >= CFG.AOE_TARGETS end
+
+    -- opener: the next step, if it's ready; steps that aren't ready are skipped
+    local key, list
+    local hasTarget = bool(UnitExists("target")) == true and bool(UnitCanAttack("player", "target")) ~= false
+    local openerOn = CFG.OPENER and openerStep <= #OPENER_STEPS and hasTarget
+        and (not inCombat or (combatStart and now - combatStart <= CFG.OPENER_MAX))
+    if openerOn then
+        while openerStep <= #OPENER_STEPS do
+            local step = OPENER_STEPS[openerStep]
+            if step == "Spender" then step = isAoe and "DivineStorm" or "FinalVerdict" end
+            if not inCombat and step ~= "BladeOfJustice" then break end   -- out of combat: only the first step
+            if ready(step) then key, list = step, "opener " .. openerStep .. "/" .. #OPENER_STEPS break end
+            if not inCombat then break end
+            openerStep = openerStep + 1
+        end
+    end
+    if not key then
+        if isAoe then key, list = aoe(), "AoE" else key, list = singleTarget(), "single target" end
+    end
+    key = key or (have("Judgment") and "Judgment") or "BladeOfJustice"
+
+    local modeText = (isAoe and "AoE" or "Single target")
+    if isBoss then modeText = "Boss fight - " .. modeText end
+    if ruleName then modeText = ruleName .. ": " .. modeText end
+    if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
+        out(modeText .. " (targets=" .. targets .. ")")
+        lastAnnounced = modeText
+    end
+
+    -- Avenging Wrath also glows on your bar while it's not running (the game hides the glow on cooldown)
+    local awID = ids.AvengingWrath
+    if known(awID) then MaxDps:GlowCooldownMidnight(awID, not awUp) end
+
+    local spell = ids[key]
+    local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
+    if over and over ~= 0 and over ~= spell and known(over) then spell = over end
+
+    for k in pairs(COOLDOWNS) do cd(k) end
+    dbg.cd = {}
+    for k, v in pairs(cdRem) do dbg.cd[k] = v or nil end
+    dbg.cdHow = cdHow
+    dbg.boss, dbg.bossSrc = isBoss, bossSrc
+    dbg.targets, dbg.list, dbg.spell, dbg.hp = targets, list, spell, hp
+    dbg.opener = openerStep <= #OPENER_STEPS and (openerStep .. "/" .. #OPENER_STEPS) or "done"
+    dbg.aw, dbg.arbiter, dbg.aow, dbg.aowStacks, dbg.empyrean, dbg.howCharges =
+        awUp, arbiter, aow, aowStacks, empyrean, howCharges
+
+    MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
+    return spell
+end
