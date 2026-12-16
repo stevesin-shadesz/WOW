@@ -294,7 +294,9 @@ local function countTargets()
         end
     end
     for i = 1, 8 do
-        if bool(UnitExists("boss" .. i)) == true then bosses = bosses + 1 end
+        -- friendly boss frames (e.g. Avatar of Sethraliss, a boss you heal) don't count as targets
+        local bu = "boss" .. i
+        if bool(UnitExists(bu)) == true and bool(UnitCanAttack("player", bu)) ~= false then bosses = bosses + 1 end
     end
     return smoothCount(math.max(n, bosses, 1), GetTime())
 end
