@@ -36,6 +36,8 @@ The vendor's buyback tab only holds your last 12 sales.
 |---|---|
 | `/asg` | Open the options window |
 | `/asg help` | List all commands |
+| `/asg toggle` | Turn auto-selling on or off and show the new state |
+| `/asg status` | Show every setting and whether it's on or off |
 | `/asg on` / `/asg off` | Turn auto-selling on or off |
 | `/asg ilvl <n>` | Soulbound cutoff |
 | `/asg boe` / `/asg boeilvl <n>` | Turn BoE selling on or off / set its cutoff |

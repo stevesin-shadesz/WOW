@@ -214,9 +214,31 @@ local function Status()
         QUALITY_NAMES[DB.maxQuality] or DB.maxQuality))
 end
 
+local function OnOff(v)
+    return v and "|cff00ff00ON|r" or "|cffff0000OFF|r"
+end
+
+-- Every setting, one per line.
+local function ShowSettings()
+    Print("Settings:")
+    print("  Auto-sell at vendor: " .. OnOff(DB.enabled))
+    print(("  Soulbound gear: sold below ilvl %d"):format(DB.threshold))
+    print(("  BoE gear: %s%s"):format(OnOff(DB.sellBoE),
+        DB.sellBoE and (" - sold below ilvl " .. DB.boeThreshold) or ""))
+    print(("  Warbound gear: %s%s"):format(OnOff(DB.sellWarbound),
+        DB.sellWarbound and (" - sold below ilvl " .. DB.warboundThreshold) or ""))
+    print("  Highest quality sold: " .. (QUALITY_NAMES[DB.maxQuality] or DB.maxQuality))
+    print("  Per-item chat messages: " .. OnOff(DB.verbose))
+    local n = 0
+    for _ in pairs(DB.keep) do n = n + 1 end
+    print(("  Keep list: %d item(s)"):format(n))
+end
+
 local function Help()
     Status()
     print("  /asg                 - open the options window")
+    print("  /asg toggle          - turn auto-selling on/off and show the new state")
+    print("  /asg status          - show all settings and whether each is on or off")
     print("  /asg on | off        - enable or disable auto-selling")
     print("  /asg ilvl <n>        - sell soulbound gear below item level n")
     print("  /asg quality <0-4>   - highest quality to sell (0 Poor, 2 Uncommon, 3 Rare, 4 Epic)")
@@ -242,6 +264,11 @@ SlashCmdList.AUTOSELLGEAR = function(msg)
         ns.ToggleUI()
     elseif cmd == "help" then
         Help()
+    elseif cmd == "toggle" then
+        DB.enabled = not DB.enabled
+        Print("Auto-selling is now " .. OnOff(DB.enabled) .. ".")
+    elseif cmd == "status" then
+        ShowSettings()
     elseif cmd == "on" or cmd == "off" then
         DB.enabled = (cmd == "on"); Status()
     elseif cmd == "ilvl" or cmd == "threshold" then
