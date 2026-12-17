@@ -23,7 +23,7 @@ local CFG = {
     VB_FS_REFRESH        = 6,    -- single target: Voltaic Blaze when Flame Shock has <= this left (sec)
     FS_DURATION          = 18,   -- Flame Shock duration, for the backup timer
     ANCESTOR_DURATION    = 6,    -- backup Ancestor timer after Ancestral Swiftness (sec)
-    EB_MAX_TARGETS       = 5,    -- 4+ targets: Earthquake if any Ancestor is up, or more than this many targets;
+    EB_MAX_TARGETS       = 4,    -- 4+ targets: Earthquake if any Ancestor is up, or more than this many targets (5+);
                                  -- otherwise Elemental Blast. (3 targets: Earthquake with Ancestors, else
                                  -- Elemental Blast. 2 targets: never Earthquake.)
     CL_MAELSTROM_PER_TGT = 4,    -- est. Maelstrom per Chain Lightning target (3-target overcap check)
