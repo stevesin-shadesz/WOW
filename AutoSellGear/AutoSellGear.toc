@@ -1,0 +1,11 @@
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105
+## Title: AutoSellGear
+## Notes: Automatically sells equippable gear below a set item level when you open a vendor.
+## Author: You
+## Version: 1.2.0
+## SavedVariables: AutoSellGearDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## AddonCompartmentFunc: AutoSellGear_OnAddonCompartmentClick
+
+AutoSellGear.lua
+UI.lua

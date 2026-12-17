@@ -13,6 +13,10 @@ globals = {
     "SlashCmdList",
     "SLASH_HOLYPALADINASSIST1",
     "SLASH_HOLYPALADINASSIST2",
+    "AutoSellGearDB",
+    "SLASH_AUTOSELLGEAR1",
+    "SLASH_AUTOSELLGEAR2",
+    "AutoSellGear_OnAddonCompartmentClick",
 }
 
 read_globals = {
@@ -27,4 +31,8 @@ read_globals = {
     "GetTime", "InCombatLockdown", "UnitClass", "GetSpecialization", "GetSpecializationInfo",
     "IsPlayerSpell", "IsSpellKnown", "FindSpellOverrideByID", "GetSpellTexture", "GetSpellInfo",
     "GetSpellCooldown", "GetSpellCharges", "issecretvalue",
+    -- AutoSellGear
+    "C_Container", "C_Item", "C_Bank", "C_TooltipInfo", "C_Timer", "Enum", "ItemLocation",
+    "BACKPACK_CONTAINER", "NUM_BAG_SLOTS", "GetMoneyString", "IsShiftKeyDown",
+    "ITEM_QUALITY_COLORS", "Settings", "SettingsPanel", "HideUIPanel",
 }

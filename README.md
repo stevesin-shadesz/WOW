@@ -16,6 +16,9 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 ## HolyPaladinAssist addon
 `HolyPaladinAssist/` - shows Holy Paladin cooldowns as separate icons that glow when ready and grey out with a countdown while on cooldown. Each spell has its own position, size and settings, and you can add your own spells by ID or name. Copy the folder into `Interface\AddOns\`, then `/reload`. `/hpa` opens options, `/hpa test` / `/hpa stop` to preview, `/hpa unlock` / `/hpa lock` to place icons, `/hpa help` for commands. See `HolyPaladinAssist/README.md`.
 
+## AutoSellGear addon
+`AutoSellGear/` - sells gear below an item level cutoff when you open a vendor, with separate cutoffs for soulbound, BoE and Warbound gear, a preview of what will be sold, and a keep list. Copy the folder into `Interface\AddOns\`, then `/reload`. `/asg` opens options, `/asg help` for commands. Hold Shift when opening a vendor to skip selling once. See `AutoSellGear/README.md`.
+
 ## Old custom rotations (no longer used)
 `CustomRotations/` - the earlier MaxDPS custom-rotation versions, kept for reference. Keep them disabled.
 
