@@ -217,6 +217,7 @@ local function Build()
     hint:SetText("Hold Shift when opening a vendor to skip auto-selling once.")
 
     f:SetScript("OnShow", function() ns.RefreshUI() end)
+    f:Hide() -- new frames start shown; start hidden so the first toggle opens it
     return f
 end
 
@@ -287,7 +288,7 @@ end
 function ns.ToggleUI()
     if not ns.DB then return end
     frame = frame or Build()
-    frame:SetShown(not frame:IsShown())
+    if frame:IsShown() then frame:Hide() else ns.OpenUI() end
 end
 
 -- Addon compartment (the addon button by the minimap).
