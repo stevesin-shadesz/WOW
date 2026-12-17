@@ -23,9 +23,10 @@ local CFG = {
     VB_FS_REFRESH        = 6,    -- single target: Voltaic Blaze when Flame Shock has <= this left (sec)
     FS_DURATION          = 18,   -- Flame Shock duration, for the backup timer
     ANCESTOR_DURATION    = 6,    -- backup Ancestor timer after Ancestral Swiftness (sec)
-    CL_MAELSTROM_PER_TGT = 4,
-    EB_MAX_TARGETS       = 4,    -- 4+ targets: Elemental Blast only up to this many targets (and no Ancestors);
-                                 -- above it Earthquake. Your original rule was 5 ("at most 5 targets").    -- est. Maelstrom per Chain Lightning target (3-target overcap check)
+    EB_MAX_TARGETS       = 5,    -- 4+ targets: Earthquake if any Ancestor is up, or more than this many targets;
+                                 -- otherwise Elemental Blast. (3 targets: Earthquake with Ancestors, else
+                                 -- Elemental Blast. 2 targets: never Earthquake.)
+    CL_MAELSTROM_PER_TGT = 4,    -- est. Maelstrom per Chain Lightning target (3-target overcap check)
     RANGE_SPELL          = "Lightning Bolt", -- enemies must be in range of this spell to count
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
     COUNT_ONLY_DAMAGED   = true, -- skip full-health enemies (idle packs) when health is readable
