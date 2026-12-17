@@ -236,7 +236,8 @@ end
 
 local function Help()
     Status()
-    print("  /asg                 - open the options window")
+    print("  /asg                 - open or close the settings window")
+    print("  /asg settings        - open the settings window (also /asg config, /asg options)")
     print("  /asg toggle          - turn auto-selling on/off and show the new state")
     print("  /asg status          - show all settings and whether each is on or off")
     print("  /asg on | off        - enable or disable auto-selling")
@@ -260,8 +261,10 @@ SlashCmdList.AUTOSELLGEAR = function(msg)
     local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     cmd = cmd:lower()
 
-    if cmd == "" or cmd == "config" or cmd == "options" then
+    if cmd == "" then
         ns.ToggleUI()
+    elseif cmd == "settings" or cmd == "config" or cmd == "options" then
+        ns.OpenUI()
     elseif cmd == "help" then
         Help()
     elseif cmd == "toggle" then

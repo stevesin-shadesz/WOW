@@ -34,7 +34,8 @@ The vendor's buyback tab only holds your last 12 sales.
 
 | Command | What it does |
 |---|---|
-| `/asg` | Open the options window |
+| `/asg` | Open or close the settings window |
+| `/asg settings` | Open the settings window (also `/asg config`, `/asg options`) |
 | `/asg help` | List all commands |
 | `/asg toggle` | Turn auto-selling on or off and show the new state |
 | `/asg status` | Show every setting and whether it's on or off |

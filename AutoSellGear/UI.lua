@@ -277,6 +277,13 @@ function ns.RefreshUI()
     frame.sellBtn:SetEnabled(ns.IsAtMerchant() and not ns.IsSelling() and #list > 0)
 end
 
+function ns.OpenUI()
+    if not ns.DB then return end
+    frame = frame or Build()
+    frame:Show()
+    frame:Raise()
+end
+
 function ns.ToggleUI()
     if not ns.DB then return end
     frame = frame or Build()
