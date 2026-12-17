@@ -7,6 +7,7 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 - `MaxDps_Rogue/Specialization/Subtlety.lua` - Subtlety Rogue. Commands: `/run MaxDps.SubDebug()`, `SubTargets(n)`, `SubBoss(true|false|nil)`, `SubDummyMode()`, `SubEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Shaman/Specialization/Elemental.lua` - Elemental Shaman. Commands: `/run MaxDps.EleDebug()`, `EleTargets(n)`, `EleBoss(true|false|nil)`, `EleDummyMode()`, `EleEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Hunter/Specialization/Marksmanship.lua` - Marksmanship Hunter (Sentinel). Commands: `/run MaxDps.MMDebug()`, `MMTargets(n)`, `MMMode("st"|"cleave"|"trick"|nil)`, `MMDummyMode()`
+- `MaxDps_Hunter/Specialization/Beastmastery.lua` - Beast Mastery Hunter. Commands: `/run MaxDps.BMDebug()`, `BMTargets(n)`, `BMBoss(true|false|nil)`, `BMDummyMode()`, `BMEncounter()`
 - `MaxDps_Paladin/Specialization/Retribution.lua` - Retribution Paladin. Commands: `/run MaxDps.RetDebug()`, `RetTargets(n)`, `RetBoss(true|false|nil)`, `RetDummyMode()`, `RetEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `*.original.lua` - the unmodified MaxDPS versions, to switch back.
 
