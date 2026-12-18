@@ -9,6 +9,7 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 - `MaxDps_Hunter/Specialization/Marksmanship.lua` - Marksmanship Hunter (Sentinel). Commands: `/run MaxDps.MMDebug()`, `MMTargets(n)`, `MMMode("st"|"cleave"|"trick"|nil)`, `MMDummyMode()`
 - `MaxDps_Hunter/Specialization/Beastmastery.lua` - Beast Mastery Hunter. Commands: `/run MaxDps.BMDebug()`, `BMTargets(n)`, `BMBoss(true|false|nil)`, `BMDummyMode()`, `BMEncounter()`
 - `MaxDps_Druid/Specialization/Guardian.lua` - Guardian Druid. Commands: `/run MaxDps.GuardDebug()`, `GuardTargets(n)`, `GuardBoss(true|false|nil)`, `GuardDummyMode()`, `GuardEncounter()`
+- `MaxDps_Druid/Specialization/Feral.lua` - Feral Druid. Commands: `/run MaxDps.FeralDebug()`, `FeralTargets(n)`, `FeralBoss(true|false|nil)`, `FeralDummyMode()`, `FeralEncounter()`
 - `MaxDps_Paladin/Specialization/Retribution.lua` - Retribution Paladin. Commands: `/run MaxDps.RetDebug()`, `RetTargets(n)`, `RetBoss(true|false|nil)`, `RetDummyMode()`, `RetEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `*.original.lua` - the unmodified MaxDPS versions, to switch back.
 
