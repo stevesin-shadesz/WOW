@@ -27,7 +27,8 @@ local CFG = {
     THRASH_MAX_STACKS    = 5,    -- for the backup stack count
     THRASH_REFRESH       = 4,    -- ... and re-apply it with this many seconds or less left
     THRASH_DURATION      = 15,   -- Thrash duration, for the backup timer
-    MAUL_MIN_RAGE        = nil,  -- a number: only Maul at this much Rage or more (keeps Rage for Ironfur)
+    IRONFUR_RESERVE      = 40,   -- Maul only if this much Rage is left over after it (kept for Ironfur); 0 = off
+    MAUL_COST_FALLBACK   = 40,   -- Maul's Rage cost when the game doesn't report it
     SUGGEST_BEAR_FORM    = true, -- suggest Bear Form when you're not in it
     RANGE_SPELL          = "Skull Bash", -- enemies must be in range of this spell to count (13 yd)
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
@@ -399,6 +400,8 @@ end
 MaxDps.GuardDebug = function()
     out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
     MaxDps.GuardEncounter()
+    out(string.format("maul needs %s Rage (%s cost + %s kept for Ironfur)", tostring((dbg.maulCost or 0) + (CFG.IRONFUR_RESERVE or 0)),
+        tostring(dbg.maulCost), tostring(CFG.IRONFUR_RESERVE)))
     out(string.format("targets=%s list=%s icon=%s rage=%s bearForm=%s",
         tostring(dbg.targets), tostring(dbg.list),
         tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
@@ -537,9 +540,21 @@ function Druid:Guardian()
 
     local mfNeeded = hasTarget and mfLeft <= CFG.MF_REFRESH + shift
     local thrashNeeded = thStacks < CFG.THRASH_MIN_STACKS or thLeft <= CFG.THRASH_REFRESH + shift
+    -- Maul only with IRONFUR_RESERVE Rage left over after it (Rage unknown: Maul whenever usable)
+    local maulCost = CFG.MAUL_COST_FALLBACK
+    do
+        local costs = safe(C_Spell.GetSpellPowerCost, ids.Maul)
+        if type(costs) == "table" then
+            for _, c in ipairs(costs) do
+                local amt = num(c.cost)
+                if amt and amt > 0 then maulCost = amt break end
+            end
+        end
+    end
     local function maulOk()
         if not ready("Maul") then return false end
-        return not CFG.MAUL_MIN_RAGE or (rage ~= nil and rage >= CFG.MAUL_MIN_RAGE)
+        if (CFG.IRONFUR_RESERVE or 0) <= 0 or rage == nil then return true end
+        return rage >= maulCost + CFG.IRONFUR_RESERVE
     end
 
     local function singleTarget()
@@ -598,6 +613,7 @@ function Druid:Guardian()
     dbg.cdHow = cdHow
     dbg.boss, dbg.bossSrc = isBoss, bossSrc
     dbg.targets, dbg.list, dbg.spell, dbg.rage, dbg.bear = targets, list, spell, rage, inBear
+    dbg.maulCost = maulCost
     dbg.mf, dbg.mfSrc, dbg.th, dbg.thSt, dbg.thSrc, dbg.gg = mfLeft, mfSrc, thLeft, thStacks, thSrc, gg
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
