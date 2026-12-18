@@ -50,6 +50,8 @@ local ENCOUNTERS = {
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
     ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
     ["Avatar of Sethraliss"] = { aoe4At = 4 },  -- Temple of Sethraliss
+    ["Nymrissa Wavecaller"]  = { aoe4At = 4 },  -- The Tidebound Grotto (lair)
+    ["Nyrmissa Wavecaller"]  = { aoe4At = 4, label = "Nymrissa Wavecaller" },  -- alternate spelling
 }
 
 local NAMES = {
