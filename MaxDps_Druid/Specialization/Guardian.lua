@@ -33,7 +33,7 @@ local CFG = {
     RANGE_SPELL          = "Skull Bash", -- enemies must be in range of this spell to count (13 yd)
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
     COUNT_ONLY_DAMAGED   = true, -- skip full-health enemies (idle packs) when health is readable
-    COUNT_SMOOTH         = 2,    -- use the highest count seen in the last N seconds (stops flicker)
+    COUNT_SMOOTH         = 0.5,    -- use the highest count seen in the last N seconds (stops flicker; 0 = off)
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,

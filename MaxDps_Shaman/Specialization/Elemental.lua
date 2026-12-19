@@ -30,7 +30,7 @@ local CFG = {
     RANGE_SPELL          = "Lightning Bolt", -- enemies must be in range of this spell to count
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
     COUNT_ONLY_DAMAGED   = true, -- skip full-health enemies (idle packs) when health is readable
-    COUNT_SMOOTH         = 2,    -- use the highest count seen in the last N seconds (stops flicker)
+    COUNT_SMOOTH         = 0.5,    -- use the highest count seen in the last N seconds (stops flicker; 0 = off)
     FORCE_TARGETS        = nil,  -- a number forces the target count
     BOSS_USES_2T         = true, -- boss fights: 2-target rotation at 2+ targets, single target otherwise
     FORCE_BOSS           = nil,  -- true / false forces boss or trash (or /run MaxDps.EleBoss(true|false|nil));

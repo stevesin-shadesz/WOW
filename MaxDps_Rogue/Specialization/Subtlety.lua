@@ -24,7 +24,7 @@ local CFG = {
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
     REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
     COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies (idle packs) when health is readable
-    COUNT_SMOOTH        = 2,     -- use the highest count seen in the last N seconds (stops flicker)
+    COUNT_SMOOTH        = 0.5,     -- use the highest count seen in the last N seconds (stops flicker; 0 = off)
     FORCE_TARGETS       = nil,   -- a number forces the target count
     BOSS_RULES          = true,  -- boss fights: single target alone; with adds (2+ enemies) the AoE
                                  -- rotation but Eviscerate / Coup de Grace instead of Black Powder
