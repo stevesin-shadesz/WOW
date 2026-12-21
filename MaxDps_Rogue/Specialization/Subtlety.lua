@@ -75,6 +75,9 @@ local ENCOUNTERS = {
     ["Kyrakka and Erkhart Stormvein"] = KYRAKKA,
     -- the two bosses' own names (their boss frames)
     ["Kyrakka"] = KYRAKKA, ["Erkhart Stormvein"] = KYRAKKA,
+    -- Temple of Sethraliss: AoE with Black Powder at 2+ targets
+    ["Merektha"]             = { aoeAt = 2 },
+    ["Avatar of Sethraliss"] = { aoeAt = 2 },
 }
 
 local SB = {
