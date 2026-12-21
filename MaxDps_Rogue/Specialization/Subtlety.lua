@@ -49,6 +49,10 @@ local ENCOUNTERS = {
     ["Ikuzz the Light Hunter"] = IKUZZ, ["Ikuzz"] = IKUZZ,
     ["Lightwarden Ruia"] = RUIA, ["Lightwarden Ruya"] = RUIA,      -- some sites spell it "Ruya"
     ["Ziekket"] = ZIEKKET,
+    -- Murder Row: AoE with Black Powder at 2+ targets
+    ["Kystia Manaheart"]   = { aoeAt = 2 },
+    ["Zaen Bladesorrow"]   = { aoeAt = 2 },
+    ["Lithiel Cinderfury"] = { aoeAt = 2 },
 }
 
 local SB = {
