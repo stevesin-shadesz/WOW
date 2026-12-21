@@ -30,7 +30,7 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
   `/run MaxDps.EleSpender()` cycles auto / Earthquake only / Elemental Blast only.
   To try it, rename it to `Elemental.lua` and put it in place of the working one (keep a copy of that).
 
-## Single target / AoE toggle macro (all modules)
+## Single target / AoE toggle macro for trash pulls (all modules)
 
 ```
 #showtooltip
@@ -40,4 +40,5 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 - Click: switch between **forced AoE** and **forced single target** (the first click forces AoE).
 - Shift-click: back to the **automatic** target count.
 - The mode shows in chat and as on-screen text. It stays until you shift-click or `/reload`.
+- Trash pulls only: boss fights ignore the toggle (encounter in progress, a boss frame up, or a boss target) and use the automatic count and boss / per-boss rules. The toggle comes back into effect when the boss fight ends.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.

@@ -332,12 +332,28 @@ local function rawCountTargets()
     return smoothCount(math.max(n, bosses, 1), GetTime())
 end
 
--- Manual single-target / AoE toggle (macro: /run MaxDps.ToggleMode(IsShiftKeyDown()) )
+-- Manual single-target / AoE toggle for trash pulls (macro: /run MaxDps.ToggleMode(IsShiftKeyDown()) )
 --   click: switch between forced AoE and forced single target; shift-click: back to automatic.
 --   Forced AoE treats the fight as at least FORCED_AOE_COUNT targets (more if more are counted).
+--   Boss fights ignore the toggle: they always use the automatic count and the boss / per-boss rules.
 local FORCED_AOE_COUNT = 2
+local function toggleBossFight()
+    if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS end
+    if IsEncounterInProgress and bool(safe(IsEncounterInProgress)) == true then return true end
+    for i = 1, 8 do
+        if bool(safe(UnitExists, "boss" .. i)) == true then return true end
+    end
+    local tName = str(safe(UnitName, "target"))
+    local isDummy = tName and (tName:find("Dummy") or tName:find("Golem")) and true or false
+    if not isDummy and bool(safe(UnitAffectingCombat, "target")) == true then
+        if str(safe(UnitClassification, "target")) == "worldboss" then return true end
+        if bool(safe(UnitIsBossMob, "target")) == true then return true end
+    end
+    return false
+end
 local function countTargets()
     local m = MaxDps.ForceMode
+    if m and toggleBossFight() then m = nil end   -- toggle is for trash only
     if m == "st" then return 1, 1 end
     local t, sure = rawCountTargets()
     t = t or 0
@@ -354,7 +370,7 @@ MaxDps.ToggleMode = function(toAuto)
     else MaxDps.ForceMode = "aoe" end
     local m = MaxDps.ForceMode
     local txt = m == "aoe" and "Forced AoE" or m == "st" and "Forced SINGLE TARGET" or "Automatic target count"
-    out("mode: " .. txt)
+    out("mode: " .. txt .. (m and toggleBossFight() and " (ignored until the boss fight ends)" or ""))
     if UIErrorsFrame and UIErrorsFrame.AddMessage then
         pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
     end
