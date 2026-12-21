@@ -44,6 +44,8 @@ local RUIA    = { aoeAt = 2, label = "Lightwarden Ruia" }
 local ZIEKKET = { aoeAt = 2, label = "Ziekket" }
 local DAZAR   = { aoeAt = 2, label = "King Dazar" }
 local COUNCIL = { aoeAt = 2, label = "The Council of Tribes" }
+local MELIDRUSSA = { aoeAt = 2, label = "Melidrussa Chillworn" }
+local KYRAKKA = { aoeAt = 2, label = "Kyrakka and Erkhart Stormvein" }
 local ENCOUNTERS = {
     ["Lightblossom Trinity"] = TRINITY,
     -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
@@ -66,6 +68,13 @@ local ENCOUNTERS = {
     ["Council of Tribes"]     = COUNCIL,
     -- the council members' own names (their boss frames), in case the encounter name doesn't come through
     ["Kula the Butcher"] = COUNCIL, ["Aka'ali the Conqueror"] = COUNCIL, ["Zanazal the Wise"] = COUNCIL,
+    -- Ruby Life Pools: AoE with Black Powder at 2+ targets
+    ["Melidrussa Chillworn"] = MELIDRUSSA,
+    ["Melidrussa Chillworm"] = MELIDRUSSA,   -- alternate spelling
+    ["Kokia Blazehoof"]      = { aoeAt = 2 },
+    ["Kyrakka and Erkhart Stormvein"] = KYRAKKA,
+    -- the two bosses' own names (their boss frames)
+    ["Kyrakka"] = KYRAKKA, ["Erkhart Stormvein"] = KYRAKKA,
 }
 
 local SB = {
