@@ -53,6 +53,9 @@ local ENCOUNTERS = {
     ["Kystia Manaheart"]   = { aoeAt = 2 },
     ["Zaen Bladesorrow"]   = { aoeAt = 2 },
     ["Lithiel Cinderfury"] = { aoeAt = 2 },
+    -- Altar of Fangs: AoE with Black Powder at 2+ targets
+    ["The Writhing Coil"]  = { aoeAt = 2 },
+    ["Uncoiled Writhe"]    = { aoeAt = 2, label = "The Writhing Coil" },   -- its split adds' boss frames (backup)
 }
 
 local SB = {
