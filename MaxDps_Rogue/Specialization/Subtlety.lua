@@ -42,6 +42,8 @@ local TRINITY = { aoeAt = 2, label = "Lightblossom Trinity" }
 local IKUZZ   = { aoeAt = 2, label = "Ikuzz the Light Hunter" }
 local RUIA    = { aoeAt = 2, label = "Lightwarden Ruia" }
 local ZIEKKET = { aoeAt = 2, label = "Ziekket" }
+local DAZAR   = { aoeAt = 2, label = "King Dazar" }
+local COUNCIL = { aoeAt = 2, label = "The Council of Tribes" }
 local ENCOUNTERS = {
     ["Lightblossom Trinity"] = TRINITY,
     -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
@@ -56,6 +58,14 @@ local ENCOUNTERS = {
     -- Altar of Fangs: AoE with Black Powder at 2+ targets
     ["The Writhing Coil"]  = { aoeAt = 2 },
     ["Uncoiled Writhe"]    = { aoeAt = 2, label = "The Writhing Coil" },   -- its split adds' boss frames (backup)
+    -- Kings' Rest: AoE with Black Powder at 2+ targets
+    ["King Dazar"]            = DAZAR,
+    ["Dazar, The First King"] = DAZAR,   -- encounter name
+    ["T'zala"]                = DAZAR,   -- his raptor (boss frame backup)
+    ["The Council of Tribes"] = COUNCIL,
+    ["Council of Tribes"]     = COUNCIL,
+    -- the council members' own names (their boss frames), in case the encounter name doesn't come through
+    ["Kula the Butcher"] = COUNCIL, ["Aka'ali the Conqueror"] = COUNCIL, ["Zanazal the Wise"] = COUNCIL,
 }
 
 local SB = {
