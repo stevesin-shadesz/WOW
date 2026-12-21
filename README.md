@@ -37,8 +37,10 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 /run MaxDps.ToggleMode(IsShiftKeyDown())
 ```
 
-- Click: switch between **forced AoE** and **forced single target** (the first click forces AoE).
-- Shift-click: back to the **automatic** target count.
-- The mode shows in chat and as on-screen text. It stays until you shift-click or `/reload`.
-- Trash pulls only: boss fights ignore the toggle (encounter in progress, a boss frame up, or a boss target) and use the automatic count and boss / per-boss rules. The toggle comes back into effect when the boss fight ends.
+- Click: flips to the opposite of what the rotation is doing now.
+  - On AoE (2+ targets; 3+ for Marksmanship and Beast Mastery): forces single target.
+  - On single target: forces AoE.
+- Click again, or shift-click: back to the automatic target count.
+- The forced mode clears when combat ends, so every pull starts automatic.
+- Trash pulls only: in a boss fight (encounter in progress, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.

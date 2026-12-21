@@ -326,10 +326,14 @@ local function rawCountTargets()
 end
 
 -- Manual single-target / AoE toggle for trash pulls (macro: /run MaxDps.ToggleMode(IsShiftKeyDown()) )
---   click: switch between forced AoE and forced single target; shift-click: back to automatic.
+--   click: flips to the opposite of what the rotation is doing now - single target when it's on AoE
+--          (AUTO_AOE_AT+ targets), AoE when it's on single target; click again (or shift-click) for automatic.
+--   The forced mode clears when combat ends, so every pull starts automatic.
 --   Forced AoE treats the fight as at least FORCED_AOE_COUNT targets (more if more are counted).
 --   Boss fights ignore the toggle: they always use the automatic count and the boss / per-boss rules.
+local AUTO_AOE_AT = 2
 local FORCED_AOE_COUNT = 2
+local toggleCtx
 local function toggleBossFight()
     if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS end
     if IsEncounterInProgress and bool(safe(IsEncounterInProgress)) == true then return true end
@@ -345,6 +349,7 @@ local function toggleBossFight()
     return false
 end
 local function countTargets()
+    MaxDps.ToggleCtx = toggleCtx                  -- the active spec answers the macro
     local m = MaxDps.ForceMode
     if m and toggleBossFight() then m = nil end   -- toggle is for trash only
     if m == "st" then return 1, 1 end
@@ -357,16 +362,46 @@ local function countTargets()
     end
     return t, sure
 end
-MaxDps.ToggleMode = function(toAuto)
-    if toAuto then MaxDps.ForceMode = nil
-    elseif MaxDps.ForceMode == "aoe" then MaxDps.ForceMode = "st"
-    else MaxDps.ForceMode = "aoe" end
-    local m = MaxDps.ForceMode
-    local txt = m == "aoe" and "Forced AoE" or m == "st" and "Forced SINGLE TARGET" or "Automatic target count"
-    out("mode: " .. txt .. (m and toggleBossFight() and " (ignored until the boss fight ends)" or ""))
+local function toggleAnnounce(txt)
+    out("mode: " .. txt)
     if UIErrorsFrame and UIErrorsFrame.AddMessage then
         pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
     end
+end
+local function toggleFlip(toAuto)
+    if toAuto or MaxDps.ForceMode then
+        MaxDps.ForceMode = nil
+        toggleAnnounce("Automatic target count")
+        return
+    end
+    if toggleBossFight() then
+        toggleAnnounce("boss fight - toggle not used (automatic target count)")
+        return
+    end
+    local n = rawCountTargets() or 1
+    if n >= AUTO_AOE_AT then
+        MaxDps.ForceMode = "st"
+        toggleAnnounce("Forced SINGLE TARGET (" .. n .. " targets counted) - until combat ends")
+    else
+        MaxDps.ForceMode = "aoe"
+        toggleAnnounce("Forced AoE (" .. n .. " target" .. (n == 1 and "" or "s") .. " counted) - until combat ends")
+    end
+end
+local function toggleReset()
+    if MaxDps.ForceMode then
+        MaxDps.ForceMode = nil
+        toggleAnnounce("combat ended - automatic target count")
+    end
+end
+toggleCtx = { flip = toggleFlip, reset = toggleReset }
+MaxDps.ToggleMode = function(toAuto)
+    local ctx = MaxDps.ToggleCtx or toggleCtx
+    ctx.flip(toAuto)
+end
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:SetScript("OnEvent", function() (MaxDps.ToggleCtx or toggleCtx).reset() end)
 end
 
 
