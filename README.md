@@ -42,5 +42,6 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
   - On single target: forces AoE.
 - Click again, or shift-click: back to the automatic target count.
 - The forced mode clears when combat ends, so every pull starts automatic.
+- Toggle messages show only in a chat tab named **DPS** (any letter case). Without that tab they go to the normal MaxDps chat line.
 - Trash pulls only: in a boss fight (encounter in progress, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.

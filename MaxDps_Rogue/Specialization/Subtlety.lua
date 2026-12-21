@@ -299,10 +299,25 @@ local function countTargets()
     end
     return t, sure
 end
+-- toggle messages go only to the chat tab named TOGGLE_CHAT_TAB (any letter case); without that tab,
+-- they fall back to the normal MaxDps chat line
+local TOGGLE_CHAT_TAB = "DPS"
+local function toggleChatFrame()
+    local n = tonumber(NUM_CHAT_WINDOWS) or 10
+    for i = 1, n do
+        local ok, name = pcall(GetChatWindowInfo, i)
+        local frame = _G["ChatFrame" .. i]
+        if ok and type(name) == "string" and name:lower() == TOGGLE_CHAT_TAB:lower() and frame and frame.AddMessage then
+            return frame
+        end
+    end
+end
 local function toggleAnnounce(txt)
-    out("mode: " .. txt)
-    if UIErrorsFrame and UIErrorsFrame.AddMessage then
-        pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
+    local frame = toggleChatFrame()
+    if frame then
+        frame:AddMessage("|cff33ff99MaxDps|r mode: " .. txt)
+    else
+        out("mode: " .. txt)
     end
 end
 local function toggleFlip(toAuto)
