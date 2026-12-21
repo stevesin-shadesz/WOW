@@ -78,6 +78,8 @@ local ENCOUNTERS = {
     -- Temple of Sethraliss: AoE with Black Powder at 2+ targets
     ["Merektha"]             = { aoeAt = 2 },
     ["Avatar of Sethraliss"] = { aoeAt = 2 },
+    -- Voidscar Arena: AoE with Black Powder at 2+ targets
+    ["Charonus"]             = { aoeAt = 2 },
 }
 
 local SB = {
