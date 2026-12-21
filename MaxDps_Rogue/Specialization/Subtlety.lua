@@ -209,7 +209,7 @@ local function smoothCount(n, now, hist)
     return best
 end
 
-local function countTargets()
+local function rawCountTargets()
     if CFG.FORCE_TARGETS then return CFG.FORCE_TARGETS, CFG.FORCE_TARGETS end
     wipe(unitLog)
     local n, bosses, sure = 0, 0, 0
@@ -260,6 +260,34 @@ local function countTargets()
     end
     local now = GetTime()
     return smoothCount(math.max(n, bosses, 1), now), smoothCount(math.max(sure, 1), now, strictHistory)
+end
+
+-- Manual single-target / AoE toggle (macro: /run MaxDps.ToggleMode(IsShiftKeyDown()) )
+--   click: switch between forced AoE and forced single target; shift-click: back to automatic.
+--   Forced AoE treats the fight as at least FORCED_AOE_COUNT targets (more if more are counted).
+local FORCED_AOE_COUNT = 2
+local function countTargets()
+    local m = MaxDps.ForceMode
+    if m == "st" then return 1, 1 end
+    local t, sure = rawCountTargets()
+    t = t or 0
+    sure = sure or t
+    if m == "aoe" then
+        if t < FORCED_AOE_COUNT then t = FORCED_AOE_COUNT end
+        if sure < FORCED_AOE_COUNT then sure = FORCED_AOE_COUNT end
+    end
+    return t, sure
+end
+MaxDps.ToggleMode = function(toAuto)
+    if toAuto then MaxDps.ForceMode = nil
+    elseif MaxDps.ForceMode == "aoe" then MaxDps.ForceMode = "st"
+    else MaxDps.ForceMode = "aoe" end
+    local m = MaxDps.ForceMode
+    local txt = m == "aoe" and "Forced AoE" or m == "st" and "Forced SINGLE TARGET" or "Automatic target count"
+    out("mode: " .. txt)
+    if UIErrorsFrame and UIErrorsFrame.AddMessage then
+        pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
+    end
 end
 
 local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
