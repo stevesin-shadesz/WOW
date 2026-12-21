@@ -365,6 +365,7 @@ end
 -- toggle messages go only to the chat tab named TOGGLE_CHAT_TAB (any letter case); without that tab,
 -- they fall back to the normal MaxDps chat line
 local TOGGLE_CHAT_TAB = "DPS"
+local TOGGLE_SCREEN_TEXT = true   -- false: no yellow on-screen text, DPS tab only
 local function toggleChatFrame()
     local n = tonumber(NUM_CHAT_WINDOWS) or 10
     for i = 1, n do
@@ -381,6 +382,10 @@ local function toggleAnnounce(txt)
         frame:AddMessage("|cff33ff99MaxDps|r mode: " .. txt)
     else
         out("mode: " .. txt)
+    end
+    -- also flash it in yellow at the top-centre of the screen (where "Not enough energy" shows)
+    if TOGGLE_SCREEN_TEXT and UIErrorsFrame and UIErrorsFrame.AddMessage then
+        pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
     end
 end
 local function toggleFlip(toAuto)
