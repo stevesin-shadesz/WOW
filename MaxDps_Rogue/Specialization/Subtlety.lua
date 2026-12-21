@@ -37,11 +37,18 @@ local CFG = {
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.SubEncounter()
 --   aoeAt = n : ignore the boss rules - normal rotation, AoE (with Black Powder) at n+ targets
-local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }   -- The Blinding Vale
+-- The Blinding Vale: every boss uses the normal rotation (AoE with Black Powder at 3+ targets)
+local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }
+local IKUZZ   = { aoeAt = 3, label = "Ikuzz the Light Hunter" }
+local RUIA    = { aoeAt = 3, label = "Lightwarden Ruia" }
+local ZIEKKET = { aoeAt = 3, label = "Ziekket" }
 local ENCOUNTERS = {
     ["Lightblossom Trinity"] = TRINITY,
     -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
     ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
+    ["Ikuzz the Light Hunter"] = IKUZZ, ["Ikuzz"] = IKUZZ,
+    ["Lightwarden Ruia"] = RUIA, ["Lightwarden Ruya"] = RUIA,      -- some sites spell it "Ruya"
+    ["Ziekket"] = ZIEKKET,
 }
 
 local SB = {
