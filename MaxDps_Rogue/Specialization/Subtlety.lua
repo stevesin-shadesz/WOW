@@ -20,7 +20,7 @@ if not MaxDps then return end
 local CFG = {
     OWN_MAIN_ICON       = true,  -- false = always use Blizzard's suggestion for the main icon
     FINISH_CP           = 6,     -- finishers at this many combo points or more
-    AOE_TARGETS         = 3,     -- Black Powder / Shuriken Storm at this many targets or more
+    AOE_TARGETS         = 2,     -- Black Powder / Shuriken Storm at this many targets or more
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
     REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
     COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies (idle packs) when health is readable
@@ -37,11 +37,11 @@ local CFG = {
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.SubEncounter()
 --   aoeAt = n : ignore the boss rules - normal rotation, AoE (with Black Powder) at n+ targets
--- The Blinding Vale: every boss uses the normal rotation (AoE with Black Powder at 3+ targets)
-local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }
-local IKUZZ   = { aoeAt = 3, label = "Ikuzz the Light Hunter" }
-local RUIA    = { aoeAt = 3, label = "Lightwarden Ruia" }
-local ZIEKKET = { aoeAt = 3, label = "Ziekket" }
+-- The Blinding Vale: every boss uses the normal rotation (AoE with Black Powder at 2+ targets)
+local TRINITY = { aoeAt = 2, label = "Lightblossom Trinity" }
+local IKUZZ   = { aoeAt = 2, label = "Ikuzz the Light Hunter" }
+local RUIA    = { aoeAt = 2, label = "Lightwarden Ruia" }
+local ZIEKKET = { aoeAt = 2, label = "Ziekket" }
 local ENCOUNTERS = {
     ["Lightblossom Trinity"] = TRINITY,
     -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
