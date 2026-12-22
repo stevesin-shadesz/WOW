@@ -30,6 +30,17 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
   `/run MaxDps.EleSpender()` cycles auto / Earthquake only / Elemental Blast only.
   To try it, rename it to `Elemental.lua` and put it in place of the working one (keep a copy of that).
 
+## One folder for everything: MaxDps_CustomRotations (recommended)
+
+All modified rotations in a single addon folder. The stock `MaxDps_<Class>` addons stay untouched, so MaxDps updates can't overwrite your rotations.
+
+1. Copy the `MaxDps_CustomRotations` folder into `Interface\AddOns\`.
+2. `/reload` (make sure "MaxDps Custom Rotations" is enabled in the AddOns list).
+
+When MaxDps loads a class module, the rotations for that class are installed from this folder in place of the stock ones. Specs covered: Subtlety Rogue, Elemental Shaman, Marksmanship and Beast Mastery Hunter, Retribution Paladin, Guardian and Feral Druid. All macros and `/run MaxDps.<Spec>...` commands work the same.
+
+The folder is generated from the files under `MaxDps_<Class>/Specialization/` by `python3 tools/build_custom_addon.py`; edit those, then rebuild. (Copying the single files into the class folders still works too.)
+
 ## Single target / AoE toggle macro for trash pulls (all modules)
 
 ```

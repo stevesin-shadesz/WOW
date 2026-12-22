@@ -1,0 +1,121 @@
+"""Build MaxDps_CustomRotations (one addon folder) from the per-class rotation files.
+
+Each rotation file is wrapped in ns.register(class, spec, function(...) <file> end) so the
+loader can run it against the class module once MaxDps loads that class.
+Usage: python3 tools/build_custom_addon.py   (run from the repo root)
+"""
+import os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "MaxDps_CustomRotations")
+SPECS = [  # (class, spec function, source file)
+    ("Rogue", "Subtlety", "MaxDps_Rogue/Specialization/Subtlety.lua"),
+    ("Shaman", "Elemental", "MaxDps_Shaman/Specialization/Elemental.lua"),
+    ("Hunter", "Marksmanship", "MaxDps_Hunter/Specialization/Marksmanship.lua"),
+    ("Hunter", "BeastMastery", "MaxDps_Hunter/Specialization/Beastmastery.lua"),
+    ("Paladin", "Retribution", "MaxDps_Paladin/Specialization/Retribution.lua"),
+    ("Druid", "Guardian", "MaxDps_Druid/Specialization/Guardian.lua"),
+    ("Druid", "Feral", "MaxDps_Druid/Specialization/Feral.lua"),
+]
+
+TOC = """## Interface: 120105
+## Title: MaxDps Custom Rotations
+## Notes: Modified MaxDps rotations for every class in one folder. Leaves the MaxDps_<Class> addons untouched.
+## Dependencies: MaxDps
+## Version: {version}
+
+Loader.lua
+{files}
+"""
+
+LOADER = r'''-- MaxDps Custom Rotations: one addon for all modified rotations.
+-- The stock MaxDps_<Class> addons stay untouched. When MaxDps loads a class module, the rotations
+-- for that class from this folder are installed into it (replacing the stock spec functions)
+-- before MaxDps starts using them.
+local addonName, ns = ...
+
+local pending, applied = {}, {}
+function ns.register(class, spec, fn)
+    pending[class] = pending[class] or {}
+    table.insert(pending[class], { spec = spec, fn = fn })
+end
+
+-- spec number -> rotation function name, for the specs this addon replaces
+local SPEC_FN = {
+    Rogue   = { [3] = "Subtlety" },
+    Shaman  = { [1] = "Elemental" },
+    Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
+    Paladin = { [3] = "Retribution" },
+    Druid   = { [2] = "Feral", [3] = "Guardian" },
+}
+
+local function say(msg)
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99MaxDps Custom Rotations|r " .. msg) end
+end
+
+-- run this folder's rotation files for a class against its loaded class module (once)
+local function apply(class)
+    if applied[class] then return true end
+    local t = _G["MaxDps_" .. class]
+    if type(t) ~= "table" or type(t[class]) ~= "table" then return false end
+    applied[class] = true
+    for _, e in ipairs(pending[class] or {}) do
+        local ok, err = pcall(e.fn, "MaxDps_" .. class, t)
+        if not ok then say("error loading " .. class .. " " .. e.spec .. ": " .. tostring(err)) end
+    end
+    return true
+end
+
+-- make sure MaxDps runs the custom rotation for the current spec
+local function point(class)
+    local MaxDps = _G.MaxDps
+    local t = _G["MaxDps_" .. class]
+    local mod = type(t) == "table" and t[class]
+    local fname = MaxDps and SPEC_FN[class] and SPEC_FN[class][MaxDps.Spec]
+    if mod and fname and type(mod[fname]) == "function" and MaxDps.className == class then
+        MaxDps.NextSpell = mod[fname]
+    end
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(_, event, name)
+    if name == addonName then
+        -- class modules that are already loaded
+        for class in pairs(pending) do
+            if apply(class) then point(class) end
+        end
+        -- MaxDps loads class modules on demand: install ours right after it enables one
+        if _G.MaxDps and type(_G.MaxDps.EnableRotationModule) == "function" then
+            hooksecurefunc(_G.MaxDps, "EnableRotationModule", function(_, className)
+                if pending[className] and apply(className) then point(className) end
+            end)
+        end
+        return
+    end
+    local class = type(name) == "string" and name:match("^MaxDps_(%a+)$")
+    if class and pending[class] then apply(class) end
+end)
+'''
+
+def main():
+    os.makedirs(os.path.join(OUT, "Rotations"), exist_ok=True)
+    files = []
+    for cls, spec, src in SPECS:
+        body = open(os.path.join(ROOT, src), encoding="utf-8").read()
+        assert body.startswith("local _, addonTable = ...\nlocal %s = addonTable.%s\n" % (cls, cls)), src
+        assert ("function %s:%s()" % (cls, spec)) in body, (src, spec)
+        name = "%s_%s.lua" % (cls, spec)
+        wrapped = ("-- generated from %s by tools/build_custom_addon.py - edit the source file, not this one\n"
+                   "local _, ns = ...\nns.register(%r, %r, function(...)\n%s\nend)\n") % (src, cls, spec, body)
+        wrapped = wrapped.replace("ns.register('%s', '%s'," % (cls, spec), 'ns.register("%s", "%s",' % (cls, spec))
+        open(os.path.join(OUT, "Rotations", name), "w", encoding="utf-8").write(wrapped)
+        files.append("Rotations\\" + name)
+    open(os.path.join(OUT, "Loader.lua"), "w", encoding="utf-8").write(LOADER)
+    import datetime
+    open(os.path.join(OUT, "MaxDps_CustomRotations.toc"), "w", encoding="utf-8").write(
+        TOC.format(version=datetime.date.today().isoformat(), files="\n".join(files)))
+    print("built", OUT, "with", len(files), "rotations")
+
+if __name__ == "__main__":
+    main()
