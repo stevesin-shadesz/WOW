@@ -33,17 +33,18 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 ## Single target / AoE toggle macro for trash pulls (all modules)
 
 ```
-#showtooltip
-/run MaxDps.ToggleMode(IsShiftKeyDown())
+/run MaxDps.ToggleMode()
 ```
+
+(The older `/run MaxDps.ToggleMode(IsShiftKeyDown())` still works, but a keybind that includes Shift then always resets to automatic.)
 
 - Click: flips to the opposite of what the rotation is doing now.
   - On AoE (2+ targets; 3+ for Marksmanship and Beast Mastery): forces single target.
   - On single target: forces AoE.
-- Click again, or shift-click: back to the automatic target count.
+- Press again: back to the automatic target count. A second press within 0.25s is ignored (some keybinds fire macros twice).
 - The forced mode clears when combat ends, so every pull starts automatic.
 - Toggle messages show only in a chat tab named **DPS** (any letter case). Without that tab they go to the normal MaxDps chat line.
-- The mode also shows briefly in yellow at the top-centre of the screen (where "Not enough energy" appears). Set `TOGGLE_SCREEN_TEXT = false` in the module to turn that off.
+- The mode also shows briefly in yellow near the top-centre of the screen, in its own frame. Set `TOGGLE_SCREEN_TEXT = false` in the module to turn that off.
 - Trash pulls only: in a boss fight (between the game's encounter start and end, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
-- Not switching? Run `/run MaxDps.ToggleStatus()`: it shows the mode, whether the boss check is blocking it and why, and the counted targets.
+- Not switching? Run `/run MaxDps.ToggleStatus()`: it shows the mode, whether the boss check is blocking it and why, the counted targets, and what your last press did. This is a status command only; it does not switch the mode.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.

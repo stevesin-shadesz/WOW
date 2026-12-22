@@ -344,7 +344,7 @@ local function rawCountTargets()
     return smoothCount(math.max(n, bosses, 1), GetTime())
 end
 
--- Manual single-target / AoE toggle for trash pulls (macro: /run MaxDps.ToggleMode(IsShiftKeyDown()) )
+-- Manual single-target / AoE toggle for trash pulls (macro: /run MaxDps.ToggleMode() )
 --   click: flips to the opposite of what the rotation is doing now - single target when it's on AoE
 --          (AUTO_AOE_AT+ targets), AoE when it's on single target; click again (or shift-click) for automatic.
 --   The forced mode clears when combat ends, so every pull starts automatic.
@@ -411,6 +411,28 @@ local function toggleChatFrame()
         end
     end
 end
+-- yellow on-screen text in our own frame, shared by every MaxDps module; fades out after a few seconds
+local function toggleScreenText(msg)
+    local f = rawget(_G, "MaxDpsToggleTextFrame")
+    if not f then
+        f = CreateFrame("Frame", "MaxDpsToggleTextFrame", UIParent)
+        f:SetSize(900, 40)
+        f:SetPoint("TOP", UIParent, "TOP", 0, -170)
+        f:SetFrameStrata("HIGH")
+        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        f.text:SetAllPoints()
+        f.text:SetTextColor(1, 0.82, 0)
+        f:SetScript("OnUpdate", function(self)
+            local age = GetTime() - (self.shownAt or 0)
+            if age >= 4 then self:Hide()
+            elseif age > 2.5 then self:SetAlpha(1 - (age - 2.5) / 1.5) end
+        end)
+    end
+    f.text:SetText(msg)
+    f.shownAt = GetTime()
+    f:SetAlpha(1)
+    f:Show()
+end
 local function toggleAnnounce(txt)
     local frame = toggleChatFrame()
     if frame then
@@ -418,28 +440,37 @@ local function toggleAnnounce(txt)
     else
         out("mode: " .. txt)
     end
-    -- also flash it in yellow at the top-centre of the screen (where "Not enough energy" shows)
-    if TOGGLE_SCREEN_TEXT and UIErrorsFrame and UIErrorsFrame.AddMessage then
-        pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, "MaxDps: " .. txt, 1, 0.82, 0)
-    end
+    -- also flash it in yellow near the top-centre of the screen, in our own frame
+    -- (UI addons often hide the game's error-text area)
+    if TOGGLE_SCREEN_TEXT then pcall(toggleScreenText, "MaxDps: " .. txt) end
 end
+local toggleLast = { at = nil, shift = nil, result = "never pressed" }
 local function toggleFlip(toAuto)
+    -- some keybind setups fire a macro twice per keypress: ignore a 2nd press within 0.25s
+    local t = GetTime()
+    if toggleLast.at and t - toggleLast.at < 0.25 then return end
+    toggleLast.at, toggleLast.shift = t, toAuto and true or false
+    toggleLast.result = "?"
     if toAuto or MaxDps.ForceMode then
+        toggleLast.result = toAuto and "back to automatic (Shift was held)" or "back to automatic (2nd press)"
         MaxDps.ForceMode = nil
         toggleAnnounce("Automatic target count")
         return
     end
     local isBoss, why = toggleBossFight()
     if isBoss then
+        toggleLast.result = "ignored: " .. why
         toggleAnnounce("boss fight - toggle not used (" .. why .. ")")
         return
     end
     local n = rawCountTargets() or 1
     if n >= AUTO_AOE_AT then
         MaxDps.ForceMode = "st"
+        toggleLast.result = "forced single target"
         toggleAnnounce("Forced SINGLE TARGET (" .. n .. " targets counted) - until combat ends")
     else
         MaxDps.ForceMode = "aoe"
+        toggleLast.result = "forced AoE"
         toggleAnnounce("Forced AoE (" .. n .. " target" .. (n == 1 and "" or "s") .. " counted) - until combat ends")
     end
 end
@@ -456,6 +487,9 @@ local function toggleStatus()
     out(string.format("toggle: mode=%s  boss check=%s (%s)  counted targets=%s  AoE from %s",
         m == "aoe" and "forced AoE" or m == "st" and "forced single target" or "automatic",
         tostring(isBoss), why, tostring(n), tostring(AUTO_AOE_AT)))
+    out(string.format("toggle: last press %s  shift held=%s  result=%s",
+        toggleLast.at and string.format("%.1fs ago", GetTime() - toggleLast.at) or "-",
+        tostring(toggleLast.shift), toggleLast.result))
 end
 toggleCtx = { flip = toggleFlip, reset = toggleReset, status = toggleStatus }
 MaxDps.ToggleStatus = function()
