@@ -31,6 +31,7 @@ local CFG = {
     DOT_LOW              = 2,    -- Rake / Moonfire at this many seconds or less when Tiger's Fury isn't ready
     TF_SOON              = 3,    -- "Tiger's Fury within 3 seconds": dump energy above ENERGY_DUMP_PCT
     ENERGY_DUMP_PCT      = 80,
+    FF_MAX_CP            = 2,    -- single target: Feral Frenzy at this many combo points or fewer (it gives 5)
     TF_DELAY_FOR_FF      = 2,    -- AoE: hold Tiger's Fury up to this long so Frantic Frenzy comes up inside it
     TF_DURATION          = 10,   -- Tiger's Fury duration (backup timer, and the Frantic Frenzy delay check)
     BERSERK_DURATION     = 15,   -- Berserk backup timer
@@ -860,6 +861,8 @@ function Druid:Feral()
             if ready("Shred") then return "Shred" end
         end
         if tfReady then return "TigersFury" end                                                    -- 6
+        -- Feral Frenzy (or Frantic Frenzy): gives 5 combo points, so only at FF_MAX_CP or fewer
+        if ready(FF) and (cp == nil or cp <= CFG.FF_MAX_CP) then return FF end                      -- 6b
         if rakeNeeded() and ready("Rake") then return "Rake" end                                   -- 7
         if mfNeeded() and ready("Moonfire") then return "Moonfire" end                             -- 8
         if ready("Shred") then return "Shred" end                                                  -- 9
