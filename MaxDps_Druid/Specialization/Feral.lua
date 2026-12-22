@@ -192,12 +192,22 @@ end
 
 
 -- returns up (true/false), expiration time or nil
+-- other names a buff can show under (the Cooldown Manager lists Clearcasting as "Omen of Clarity")
+local AURA_ALT = { Clearcasting = { "Omen of Clarity" } }
 local function buff(key)
-    local name = AURAS[key]
-    local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
-    if a ~= nil and not isSecret(a) then return true, num(a.expirationTime) end
-    if a == nil and not InCombatLockdown() then return false end
-    return viewerBuffActive(name) == true
+    local names = { AURAS[key] }
+    for _, n in ipairs(AURA_ALT[key] or {}) do names[#names + 1] = n end
+    local hidden = InCombatLockdown()
+    for _, name in ipairs(names) do
+        local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
+        if a ~= nil and not isSecret(a) then return true, num(a.expirationTime) end
+        if a ~= nil then hidden = true end
+    end
+    if not hidden then return false end
+    for _, name in ipairs(names) do
+        if viewerBuffActive(name) == true then return true end
+    end
+    return false
 end
 
 ---------------------------------------------------------------------------
