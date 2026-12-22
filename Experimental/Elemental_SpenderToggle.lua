@@ -491,6 +491,13 @@ function Shaman:Elemental()
         if not usable(k, strict) then return false end
         if COOLDOWNS[k] then
             if k == "LavaBurst" and lavaSurge then return true end
+            -- casting Lava Burst right now: its cooldown starts when the cast ends, so the next one
+            -- needs a spare charge (2+ charges now), else it'd be suggested while about to go on cooldown
+            if k == "LavaBurst" and castName == NAMES.LavaBurst then
+                local ch = safe(C_Spell.GetSpellCharges, ids.LavaBurst)
+                local cur, mx = ch and num(ch.currentCharges), ch and num(ch.maxCharges)
+                if not (cur and mx and mx > 1 and cur >= 2) then return false end
+            end
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
             return r <= shift + 0.05
