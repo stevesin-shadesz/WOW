@@ -131,8 +131,24 @@ local function safe(f, ...)
     if ok then return a end
 end
 
+-- messages go to the chat tab named "DPS" (any letter case); without that tab, MaxDps's normal chat line
+local function dpsChatFrame()
+    local n = tonumber(NUM_CHAT_WINDOWS) or 10
+    for i = 1, n do
+        local ok, name = pcall(GetChatWindowInfo, i)
+        local frame = _G["ChatFrame" .. i]
+        if ok and type(name) == "string" and name:lower() == "dps" and frame and frame.AddMessage then
+            return frame
+        end
+    end
+end
 local function out(msg)
-    MaxDps:Print("|cff33ff99SubRot|r " .. msg, "info")
+    local frame = dpsChatFrame()
+    if frame then
+        frame:AddMessage("|cff33ff99MaxDps|r |cff33ff99SubRot|r " .. msg)
+    else
+        MaxDps:Print("|cff33ff99SubRot|r " .. msg, "info")
+    end
 end
 
 local function known(id)
