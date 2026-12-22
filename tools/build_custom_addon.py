@@ -50,8 +50,22 @@ local SPEC_FN = {
     Druid   = { [2] = "Feral", [3] = "Guardian" },
 }
 
+-- messages go to the chat tab named CHAT_TAB (any letter case); without that tab, to the main chat window
+local CHAT_TAB = "DPS"
+local function chatFrame()
+    local n = tonumber(NUM_CHAT_WINDOWS) or 10
+    for i = 1, n do
+        local ok, name = pcall(GetChatWindowInfo, i)
+        local frame = _G["ChatFrame" .. i]
+        if ok and type(name) == "string" and name:lower() == CHAT_TAB:lower() and frame and frame.AddMessage then
+            return frame
+        end
+    end
+    return DEFAULT_CHAT_FRAME
+end
 local function say(msg)
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99MaxDps Custom Rotations|r " .. msg) end
+    local frame = chatFrame()
+    if frame then frame:AddMessage("|cff33ff99MaxDps Custom Rotations|r " .. msg) end
 end
 
 -- run this folder's rotation files for a class against its loaded class module (once)
