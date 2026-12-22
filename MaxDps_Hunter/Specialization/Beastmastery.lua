@@ -51,7 +51,7 @@ local ENCOUNTERS = {
 
 local NAMES = {
     HuntersMark = "Hunter's Mark", BarbedShot = "Barbed Shot", BestialWrath = "Bestial Wrath",
-    KillCommand = "Kill Command", CobraShot = "Cobra Shot",
+    KillCommand = "Kill Command", CobraShot = "Cobra Shot", WildThrash = "Wild Thrash",
     HowlTalent = "Howl of the Pack Leader", BlackArrow = "Black Arrow", NaturesAllyTalent = "Nature's Ally",
 }
 local FALLBACK_ID = {
@@ -65,7 +65,7 @@ local AURAS = {
 -- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
 local managedNames = { ["Bestial Wrath"] = true }
 -- spells with a cooldown / charges: only suggested when the game says they're ready
-local COOLDOWNS = { BarbedShot = true, BestialWrath = true, KillCommand = true }
+local COOLDOWNS = { BarbedShot = true, BestialWrath = true, KillCommand = true, WildThrash = true }
 -- spells that need the Focus now
 local FOCUS = { KillCommand = true, CobraShot = true }
 
@@ -779,7 +779,8 @@ function Hunter:BeastMastery()
     local function singleTarget()
         if (bwSoon or bsCapSoon) and ready("BarbedShot") then return barbed() end                     -- 1
         if ready("BestialWrath") then return "BestialWrath" end                                         -- 2
-        if howl and ready("KillCommand") then return "KillCommand" end                                  -- 3
+        if targets > 1 and ready("WildThrash") then return "WildThrash" end                             -- 3
+        if howl and ready("KillCommand") then return "KillCommand" end                                  -- 4
         if na and ready("KillCommand") then                                                             -- 4
             local lastCharge = kcCh ~= nil and kcCh <= 1
             local bankBW = bwIn ~= nil and bwIn <= CFG.KC_BANK_BW + shift
@@ -795,6 +796,7 @@ function Hunter:BeastMastery()
     local function aoe()
         if bsCapSoon and ready("BarbedShot") then return barbed() end                                   -- 1
         if ready("BestialWrath") then return "BestialWrath" end                                         -- 2
+        if ready("WildThrash") then return "WildThrash" end                                             -- 2b (always 2+ targets here)
         if na and ready("KillCommand") then return "KillCommand" end                                    -- 3
         local s = barbed(); if s then return s end                                                      -- 4
         if ready("CobraShot") then return "CobraShot" end                                               -- 5
