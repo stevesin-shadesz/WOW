@@ -21,6 +21,7 @@ if not MaxDps then return end
 
 local CFG = {
     AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
+    JUDGMENT_CD          = 12,   -- Judgment base cooldown (seconds) for the backup timer, before haste
     OPENER               = true, -- play the opener at the start of each fight
     OPENER_MAX           = 15,   -- the opener ends this many seconds into combat at the latest
     AW_DURATION          = 20,   -- Avenging Wrath backup timer when the buff can't be read (sec)
@@ -171,6 +172,10 @@ local openerStep, combatStart, awUntil = 1, nil, 0
 local lastAnnounced
 local encName, encID
 local inEncounter = false
+-- Judgment backup timer: when you last cast it, and its cooldown length (learned from the game when
+-- readable, else 12s reduced by haste). Stops Judgment showing while it's still on cooldown when the
+-- game hides or misreports the cooldown.
+local judgCastAt, judgDur = nil, nil
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -211,6 +216,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
     if not name then return end
     if name == NAMES.AvengingWrath or name == "Crusade" then awUntil = now + CFG.AW_DURATION end
+    if name == NAMES.Judgment then judgCastAt = now end
     -- opener: the step you just cast is done
     local step = OPENER_STEPS[openerStep]
     if step then
@@ -608,6 +614,24 @@ function Paladin:Retribution()
         end
         return cdRem[k] or nil
     end
+    -- Judgment: seconds left by our own timer (nil = no recent cast or it has a spare charge)
+    local function judgTimerLeft()
+        local id = ids.Judgment
+        local c = safe(C_Spell.GetSpellCooldown, id)
+        local d = c and num(c.duration)
+        if d and d > 1.5 then judgDur = d end                  -- learn the real (hasted) cooldown
+        if not judgCastAt then return nil end
+        local ch = safe(C_Spell.GetSpellCharges, id)
+        local mx = ch and num(ch.maxCharges)
+        if mx and mx > 1 then return nil end                   -- charges: the game's charge count decides
+        local dur = judgDur
+        if not dur then
+            local haste = num(safe(GetHaste)) or 0
+            dur = CFG.JUDGMENT_CD / (1 + haste / 100)
+        end
+        local left = judgCastAt + dur - now
+        return left > 0 and left or nil
+    end
     local function ready(k)
         if not have(k) then return false end
         if castName and castName == NAMES[k] then return false end
@@ -615,6 +639,13 @@ function Paladin:Retribution()
         if COOLDOWNS[k] then
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
+            if k == "Judgment" then
+                local left = judgTimerLeft()
+                if left and left > shift + 0.05 then
+                    cdRem.Judgment, cdHow.Judgment = left, "own timer"
+                    return false
+                end
+            end
             return r <= shift + 0.05
         end
         return true
@@ -694,20 +725,9 @@ function Paladin:Retribution()
     if not key then
         if isAoe then key, list = aoe(), "AoE" else key, list = singleTarget(), "single target" end
     end
-    -- nothing in the list is ready: never show a spell that's on cooldown as if it were ready.
-    -- Show the builder that comes off cooldown soonest, Judgment as a last resort
-    if not key then
-        list = "waiting"
-        local best, bestR
-        for _, k in ipairs({ "BladeOfJustice", "HammerOfWrath", "Judgment", "WakeOfAshes", "DivineToll" }) do
-            if have(k) and usable(k) and (castName == nil or castName ~= NAMES[k]) then
-                local r = cd(k)
-                if r and r < 999 and (bestR == nil or r < bestR) then best, bestR = k, r end
-            end
-        end
-        if best then key, list = best, "waiting (next off cooldown)" end
-    end
-    key = key or (have("Judgment") and "Judgment") or "BladeOfJustice"
+    -- nothing in your list can be pressed by the end of this GCD: the icon stays empty until
+    -- something is ready (never a spell that's still on cooldown, never Blizzard's suggestion)
+    if not key then list = "waiting (nothing ready - icon empty)" end
 
     local modeText = (isAoe and "AoE" or "Single target")
     if isBoss then modeText = "Boss fight - " .. modeText end
@@ -721,8 +741,8 @@ function Paladin:Retribution()
     local awID = ids.AvengingWrath
     if known(awID) then MaxDps:GlowCooldownMidnight(awID, not awUp) end
 
-    local spell = ids[key]
-    local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
+    local spell = key and ids[key]
+    local over = spell and FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
     if over and over ~= 0 and over ~= spell and known(over) then spell = over end
 
     for k in pairs(COOLDOWNS) do cd(k) end
