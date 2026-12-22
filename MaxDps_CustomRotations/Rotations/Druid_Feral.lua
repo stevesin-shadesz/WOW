@@ -757,9 +757,10 @@ function Druid:Feral()
         end
         return cdRem[k] or nil
     end
+    local poolPass = false   -- true: find the ability you're pooling energy for (energy ignored)
     local function ready(k)
         if not have(k) then return false end
-        if not usable(k, ENERGY[k]) then return false end
+        if not usable(k, ENERGY[k] and not poolPass) then return false end
         if COOLDOWNS[k] then
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
@@ -864,7 +865,16 @@ function Druid:Feral()
     else
         key, list = singleTarget(), "single target"
     end
-    -- nothing affordable right now: show the builder you're pooling for
+    -- nothing affordable right now: run your priority again with energy ignored and show the ability
+    -- you're pooling for (e.g. Rip at 5 combo points, Rake when it's missing), not always Shred
+    if not key and list ~= "not in Cat Form" then
+        poolPass = true
+        local savedBite = biteEnergy
+        biteEnergy = true
+        if isAoe then key = aoe() else key = singleTarget() end
+        poolPass, biteEnergy = false, savedBite
+        if key then list = list .. " (pooling energy)" end
+    end
     key = key or (isAoe and have("Swipe") and "Swipe") or "Shred"
 
     local modeText = (isAoe and "AoE" or "Single target")
