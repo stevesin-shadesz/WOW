@@ -226,9 +226,6 @@ local function remainsNow(id, now)
         if active == false then return 0, "not active" end
         if active == true then return 999, "on cooldown (time hidden)" end
     end
-    local nextSpell = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
-        and num(safe(C_AssistedCombat.GetNextCastSpell, false))
-    if nextSpell and nextSpell == id then return 0, "Blizzard suggests it" end
     return nil, "hidden"
 end
 
@@ -499,6 +496,7 @@ end
 -- rotation
 ---------------------------------------------------------------------------
 function Hunter:Marksmanship()
+    MaxDps.customRotationEabled = true   -- always this rotation, never Blizzard's suggestion
     standardGlows(self)
 
     local now = GetTime()
@@ -675,5 +673,5 @@ function Hunter:Marksmanship()
     dbg.aimedCharges = aimedCur
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
-    return spell
+    return spell or 0
 end

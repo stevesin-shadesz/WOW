@@ -12,13 +12,12 @@ if not MaxDps then return end
          cooldown. They can never show early.
        * The main icon (builders / finishers) follows your priority using combo points, buffs and
          target count - none of which need cooldown timers. If the game hides your combo points,
-         the main icon falls back to Blizzard's own suggestion.
+         the main icon stays empty (Blizzard's suggestion is never used).
 
      Commands: /run MaxDps.SubTargets(n)  (nil = auto)   /run MaxDps.SubDummyMode()   /run MaxDps.SubDebug()
 ]]
 
 local CFG = {
-    OWN_MAIN_ICON       = true,  -- false = always use Blizzard's suggestion for the main icon
     FINISH_CP           = 6,     -- finishers at this many combo points or more
     AOE_TARGETS         = 2,     -- Black Powder / Shuriken Storm at this many targets or more
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
@@ -658,6 +657,7 @@ end
 ---------------------------------------------------------------------------
 
 function Rogue:Subtlety()
+    MaxDps.customRotationEabled = true   -- always this rotation, never Blizzard's suggestion
     standardGlows(self)
     safe(linkBurstMacro)
 
@@ -718,11 +718,11 @@ function Rogue:Subtlety()
 
     dbg.targets, dbg.aoe, dbg.cp, dbg.dance, dbg.blades, dbg.stealth = targets, aoe, cp, inDance, bladesUp, stealthed
 
-    -- main icon: your builder/finisher priority. Needs combo points; otherwise Blizzard's suggestion.
-    if not CFG.OWN_MAIN_ICON or cp == nil then
-        MaxDps.customRotationEabled = false
-        dbg.spell, dbg.src = nil, (cp == nil) and "Blizzard (combo points hidden)" or "Blizzard"
-        return
+    -- main icon: your builder/finisher priority. Needs combo points; if the game hides them the
+    -- main icon stays empty (never Blizzard's suggestion) - the cooldown glows still work
+    if cp == nil then
+        dbg.spell, dbg.src = nil, "empty (combo points hidden)"
+        return 0
     end
 
     -- spells are looked up by NAME (your current version of the spell) and only used if you know them
@@ -792,13 +792,12 @@ function Rogue:Subtlety()
         spell = spell or pick("Gloomblade", "Backstab")
     end
     if not spell then
-        -- nothing from the list is known: use Blizzard's suggestion instead
-        MaxDps.customRotationEabled = false
-        dbg.spell, dbg.src = nil, "Blizzard (no known spell)"
-        return
+        -- nothing from the list is known / usable: main icon stays empty (never Blizzard's suggestion)
+        dbg.spell, dbg.src = nil, "empty (no known spell)"
+        return 0
     end
 
     MaxDps.customRotationEabled = true   -- tells MaxDps to show this instead of Blizzard's suggestion
     dbg.spell, dbg.src = spell, "this module"
-    return spell
+    return spell or 0
 end

@@ -248,10 +248,6 @@ local function remainsNow(id, now)
         if active == false then return 0, "not active" end
         if active == true then return 999, "on cooldown (time hidden)" end
     end
-    -- last resort: Blizzard's own suggestion only shows spells that are ready
-    local nextSpell = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
-        and num(safe(C_AssistedCombat.GetNextCastSpell, false))
-    if nextSpell and nextSpell == id then return 0, "Blizzard suggests it" end
     return nil, "hidden"
 end
 
@@ -571,6 +567,7 @@ end
 -- rotation
 ---------------------------------------------------------------------------
 function Paladin:Retribution()
+    MaxDps.customRotationEabled = true   -- always this rotation, never Blizzard's suggestion
     standardGlows(self)
 
     local now = GetTime()
@@ -698,25 +695,17 @@ function Paladin:Retribution()
         if isAoe then key, list = aoe(), "AoE" else key, list = singleTarget(), "single target" end
     end
     -- nothing in the list is ready: never show a spell that's on cooldown as if it were ready.
-    -- 1) Blizzard's own suggestion (it only shows spells that are ready), 2) the builder that comes
-    -- off cooldown soonest, 3) Judgment as a last resort
-    local fallbackSpell
+    -- Show the builder that comes off cooldown soonest, Judgment as a last resort
     if not key then
         list = "waiting"
-        local bz = C_AssistedCombat and C_AssistedCombat.GetNextCastSpell
-            and num(safe(C_AssistedCombat.GetNextCastSpell, false))
-        if bz and bz ~= 0 and known(bz) then
-            fallbackSpell, list = bz, "waiting (Blizzard's suggestion)"
-        else
-            local best, bestR
-            for _, k in ipairs({ "BladeOfJustice", "HammerOfWrath", "Judgment", "WakeOfAshes", "DivineToll" }) do
-                if have(k) and usable(k) and (castName == nil or castName ~= NAMES[k]) then
-                    local r = cd(k)
-                    if r and r < 999 and (bestR == nil or r < bestR) then best, bestR = k, r end
-                end
+        local best, bestR
+        for _, k in ipairs({ "BladeOfJustice", "HammerOfWrath", "Judgment", "WakeOfAshes", "DivineToll" }) do
+            if have(k) and usable(k) and (castName == nil or castName ~= NAMES[k]) then
+                local r = cd(k)
+                if r and r < 999 and (bestR == nil or r < bestR) then best, bestR = k, r end
             end
-            if best then key, list = best, "waiting (next off cooldown)" end
         end
+        if best then key, list = best, "waiting (next off cooldown)" end
     end
     key = key or (have("Judgment") and "Judgment") or "BladeOfJustice"
 
@@ -732,7 +721,7 @@ function Paladin:Retribution()
     local awID = ids.AvengingWrath
     if known(awID) then MaxDps:GlowCooldownMidnight(awID, not awUp) end
 
-    local spell = fallbackSpell or ids[key]
+    local spell = ids[key]
     local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
     if over and over ~= 0 and over ~= spell and known(over) then spell = over end
 
@@ -747,5 +736,5 @@ function Paladin:Retribution()
         awUp, arbiter, aow, aowStacks, empyrean, howCharges
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
-    return spell
+    return spell or 0
 end
