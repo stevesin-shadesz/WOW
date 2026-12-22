@@ -44,5 +44,6 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 - The forced mode clears when combat ends, so every pull starts automatic.
 - Toggle messages show only in a chat tab named **DPS** (any letter case). Without that tab they go to the normal MaxDps chat line.
 - The mode also shows briefly in yellow at the top-centre of the screen (where "Not enough energy" appears). Set `TOGGLE_SCREEN_TEXT = false` in the module to turn that off.
-- Trash pulls only: in a boss fight (encounter in progress, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
+- Trash pulls only: in a boss fight (between the game's encounter start and end, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
+- Not switching? Run `/run MaxDps.ToggleStatus()`: it shows the mode, whether the boss check is blocking it and why, and the counted targets.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.

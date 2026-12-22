@@ -377,19 +377,35 @@ end
 local AUTO_AOE_AT = 2
 local FORCED_AOE_COUNT = 2
 local toggleCtx
+-- boss encounters from the game's ENCOUNTER_START / ENCOUNTER_END events
+local toggleEnc = false
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("ENCOUNTER_START")
+    w:RegisterEvent("ENCOUNTER_END")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function(_, event)
+        if event == "ENCOUNTER_START" then toggleEnc = true
+        elseif event == "ENCOUNTER_END" then toggleEnc = false
+        elseif bool(safe(UnitExists, "boss1")) ~= true then toggleEnc = false end
+    end)
+end
+-- returns true/false and why
 local function toggleBossFight()
-    if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS end
-    if IsEncounterInProgress and bool(safe(IsEncounterInProgress)) == true then return true end
+    if CFG.FORCE_BOSS ~= nil then return CFG.FORCE_BOSS, "boss mode forced" end
+    if toggleEnc then return true, "boss encounter in progress" end
     for i = 1, 8 do
-        if bool(safe(UnitExists, "boss" .. i)) == true then return true end
+        if bool(safe(UnitExists, "boss" .. i)) == true then
+            return true, "boss frame up: " .. (str(safe(UnitName, "boss" .. i)) or ("boss" .. i))
+        end
     end
     local tName = str(safe(UnitName, "target"))
     local isDummy = tName and (tName:find("Dummy") or tName:find("Golem")) and true or false
     if not isDummy and bool(safe(UnitAffectingCombat, "target")) == true then
-        if str(safe(UnitClassification, "target")) == "worldboss" then return true end
-        if bool(safe(UnitIsBossMob, "target")) == true then return true end
+        if str(safe(UnitClassification, "target")) == "worldboss" then return true, "target is a boss: " .. (tName or "?") end
+        if bool(safe(UnitIsBossMob, "target")) == true then return true, "target is a boss: " .. (tName or "?") end
     end
-    return false
+    return false, "trash"
 end
 local function countTargets()
     MaxDps.ToggleCtx = toggleCtx                  -- the active spec answers the macro
@@ -437,8 +453,9 @@ local function toggleFlip(toAuto)
         toggleAnnounce("Automatic target count")
         return
     end
-    if toggleBossFight() then
-        toggleAnnounce("boss fight - toggle not used (automatic target count)")
+    local isBoss, why = toggleBossFight()
+    if isBoss then
+        toggleAnnounce("boss fight - toggle not used (" .. why .. ")")
         return
     end
     local n = rawCountTargets() or 1
@@ -456,7 +473,19 @@ local function toggleReset()
         toggleAnnounce("combat ended - automatic target count")
     end
 end
-toggleCtx = { flip = toggleFlip, reset = toggleReset }
+local function toggleStatus()
+    local isBoss, why = toggleBossFight()
+    local n = rawCountTargets() or 1
+    local m = MaxDps.ForceMode
+    out(string.format("toggle: mode=%s  boss check=%s (%s)  counted targets=%s  AoE from %s",
+        m == "aoe" and "forced AoE" or m == "st" and "forced single target" or "automatic",
+        tostring(isBoss), why, tostring(n), tostring(AUTO_AOE_AT)))
+end
+toggleCtx = { flip = toggleFlip, reset = toggleReset, status = toggleStatus }
+MaxDps.ToggleStatus = function()
+    local ctx = MaxDps.ToggleCtx or toggleCtx
+    ctx.status()
+end
 MaxDps.ToggleMode = function(toAuto)
     local ctx = MaxDps.ToggleCtx or toggleCtx
     ctx.flip(toAuto)
@@ -464,7 +493,9 @@ end
 do
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_REGEN_ENABLED")
-    f:SetScript("OnEvent", function() (MaxDps.ToggleCtx or toggleCtx).reset() end)
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_ENABLED" then (MaxDps.ToggleCtx or toggleCtx).reset() end
+    end)
 end
 
 
