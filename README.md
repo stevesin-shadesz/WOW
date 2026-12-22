@@ -41,6 +41,16 @@ When MaxDps loads a class module, the rotations for that class are installed fro
 
 The folder is generated from the files under `MaxDps_<Class>/Specialization/` by `python3 tools/build_custom_addon.py`; edit those, then rebuild. (Copying the single files into the class folders still works too.)
 
+## Automatic updates with WowUp
+
+Every change to `MaxDps_CustomRotations` on `main` publishes a new GitHub release with the addon zip (see `.github/workflows/release-addon.yml`).
+
+1. In WowUp (retail), choose **Get Addons → Install from URL**.
+2. Paste `https://github.com/stevesin-shadesz/WOW` and install.
+3. From then on, WowUp shows an update whenever a new release is out (or auto-updates if you turn that on for the addon). `/reload` after updating.
+
+Releases: https://github.com/stevesin-shadesz/WOW/releases
+
 ## Single target / AoE toggle macro for trash pulls (all modules)
 
 ```

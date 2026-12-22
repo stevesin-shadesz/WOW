@@ -1,0 +1,58 @@
+# Publishes MaxDps_CustomRotations as a GitHub release whenever the addon folder changes on main,
+# so addon managers that install from GitHub (e.g. WowUp) can update it automatically.
+name: Release MaxDps_CustomRotations
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "MaxDps_CustomRotations/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-addon
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the addon zip
+        id: build
+        run: |
+          set -euo pipefail
+          VERSION="v$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+          INTERFACE="$(sed -n 's/^## Interface: *//p' MaxDps_CustomRotations/MaxDps_CustomRotations.toc | tr -d '\r' | head -1)"
+          ZIP="MaxDps_CustomRotations-${VERSION}.zip"
+          sed -i "s/^## Version: .*/## Version: ${VERSION}/" MaxDps_CustomRotations/MaxDps_CustomRotations.toc
+          zip -r -q "${ZIP}" MaxDps_CustomRotations
+          cat > release.json <<JSON
+          {
+            "releases": [
+              {
+                "name": "MaxDps Custom Rotations",
+                "version": "${VERSION}",
+                "filename": "${ZIP}",
+                "nolib": false,
+                "metadata": [ { "flavor": "mainline", "interface": ${INTERFACE} } ]
+              }
+            ]
+          }
+          JSON
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "zip=${ZIP}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.build.outputs.version }}" \
+            "${{ steps.build.outputs.zip }}" release.json \
+            --title "MaxDps Custom Rotations ${{ steps.build.outputs.version }}" \
+            --notes "Automatic build from ${GITHUB_SHA::7}. Install or update with WowUp (Install from URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}), or unzip into Interface\\AddOns\\."

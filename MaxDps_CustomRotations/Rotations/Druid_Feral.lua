@@ -84,6 +84,10 @@ local COOLDOWNS = { TigersFury = true, Berserk = true, Convoke = true, FeralFren
 local ENERGY = { FerociousBite = true, Rip = true, Rake = true, Moonfire = true, Shred = true, PrimalWrath = true,
                  Swipe = true, FeralFrenzy = true, FranticFrenzy = true }
 
+-- energy costs, used when the game hides whether you can afford a spell (the game's own cost is read first)
+local ENERGY_COST = { FerociousBite = 25, Rip = 20, Rake = 35, Moonfire = 30, Shred = 40, PrimalWrath = 20,
+                      Swipe = 35, FeralFrenzy = 25, FranticFrenzy = 25 }
+
 local GetItemCooldown = C_Item.GetItemCooldown
 local usedTrinkets = {}
 
@@ -744,10 +748,30 @@ function Druid:Feral()
         if k == "Moonfire" then return lunarInsp end
         return known(ids[k]) and onBar(ids[k])
     end
+    -- your energy, and free casts: Clearcasting (Shred / Swipe), Apex Predator's Craving (Ferocious Bite)
+    local energyNow = num(UnitPower("player", Enum.PowerType.Energy))
+    local ccNow, apexNow = buff("Clearcasting"), buff("Apex")
+    local function costOf(k)
+        local costs = safe(C_Spell.GetSpellPowerCost, ids[k])
+        if type(costs) == "table" then
+            for _, c in ipairs(costs) do
+                local t, amt = num(c.type), num(c.cost)
+                if amt and (t == nil or t == Enum.PowerType.Energy) then return amt end
+            end
+        end
+        return ENERGY_COST[k]
+    end
     local function usable(k, strict)   -- strict: also needs the energy now
         local ok, u, noPower = pcall(C_Spell.IsSpellUsable, ids[k])
-        if not ok or bool(u) ~= false then return true end
-        return not strict and bool(noPower) == true
+        if ok and bool(u) == false then return not strict and bool(noPower) == true end
+        -- the game says usable, or hides it: check the energy ourselves
+        if strict and energyNow then
+            if (k == "Shred" or k == "Swipe") and ccNow then return true end
+            if k == "FerociousBite" and apexNow then return true end
+            local cost = costOf(k)
+            if cost and energyNow < cost then return false end
+        end
+        return true
     end
     local function cd(k)
         if cdRem[k] == nil then
