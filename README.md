@@ -33,8 +33,10 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 ## Single target / AoE toggle macro for trash pulls (all modules)
 
 ```
-/run MaxDps.ToggleMode()
+/run if not MaxDps.ToggleMode then MaxDps:InitRotations(true) end if MaxDps.ToggleMode then MaxDps.ToggleMode() end
 ```
+
+With MaxDps's "Enable on combat" option on, the class module only loads at your first pull after login or `/reload`; this macro loads it first if needed. With that option off, the short `/run MaxDps.ToggleMode()` also works.
 
 (The older `/run MaxDps.ToggleMode(IsShiftKeyDown())` still works, but a keybind that includes Shift then always resets to automatic.)
 
