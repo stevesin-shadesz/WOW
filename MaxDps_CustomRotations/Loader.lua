@@ -4,7 +4,8 @@
 -- before MaxDps starts using them.
 local addonName, ns = ...
 
-local pending, applied = {}, {}
+local pending, applied, installed = {}, {}, {}
+local lastActive
 function ns.register(class, spec, fn)
     pending[class] = pending[class] or {}
     table.insert(pending[class], { spec = spec, fn = fn })
@@ -29,10 +30,17 @@ local function apply(class)
     local t = _G["MaxDps_" .. class]
     if type(t) ~= "table" or type(t[class]) ~= "table" then return false end
     applied[class] = true
+    local names = {}
     for _, e in ipairs(pending[class] or {}) do
         local ok, err = pcall(e.fn, "MaxDps_" .. class, t)
-        if not ok then say("error loading " .. class .. " " .. e.spec .. ": " .. tostring(err)) end
+        if ok and type(t[class][e.spec]) == "function" then
+            installed[class .. "." .. e.spec] = t[class][e.spec]
+            names[#names + 1] = e.spec
+        else
+            say("|cffff4444error loading " .. class .. " " .. e.spec .. ":|r " .. tostring(err))
+        end
     end
+    if #names > 0 then say("installed " .. class .. " " .. table.concat(names, ", ")) end
     return true
 end
 
@@ -44,11 +52,43 @@ local function point(class)
     local fname = MaxDps and SPEC_FN[class] and SPEC_FN[class][MaxDps.Spec]
     if mod and fname and type(mod[fname]) == "function" and MaxDps.className == class then
         MaxDps.NextSpell = mod[fname]
+        if installed[class .. "." .. fname] == mod[fname] and lastActive ~= class .. fname then
+            lastActive = class .. fname   -- once per spec (MaxDps re-enables the module every pull)
+            say("active: custom " .. class .. " " .. fname .. " rotation")
+        end
+    end
+end
+
+-- /run MaxDps.CustomStatus()
+local function status()
+    local MaxDps = _G.MaxDps
+    local list = {}
+    for k in pairs(installed) do list[#list + 1] = k:gsub("%.", " ") end
+    table.sort(list)
+    say("loaded. Installed so far: " .. (#list > 0 and table.concat(list, ", ")
+        or "none yet (MaxDps loads your class module at your first pull if 'Enable on combat' is on)"))
+    if not MaxDps then return end
+    local class, spec = MaxDps.className, MaxDps.Spec
+    local fname = class and SPEC_FN[class] and SPEC_FN[class][spec]
+    if not class then
+        say("current spec: MaxDps hasn't loaded a class module yet")
+    elseif not fname then
+        say("current spec: " .. class .. " spec " .. tostring(spec) .. " has no custom rotation (stock MaxDps)")
+    else
+        local fn = installed[class .. "." .. fname]
+        if fn and MaxDps.NextSpell == fn then
+            say("current spec: " .. class .. " " .. fname .. " - |cff00ff00CUSTOM rotation running|r")
+        elseif fn then
+            say("current spec: " .. class .. " " .. fname .. " - |cffffff00installed, but MaxDps is running something else|r (try /reload)")
+        else
+            say("current spec: " .. class .. " " .. fname .. " - |cffff4444custom rotation NOT installed|r")
+        end
     end
 end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
+if _G.MaxDps then _G.MaxDps.CustomStatus = status end
 f:SetScript("OnEvent", function(_, event, name)
     if name == addonName then
         -- class modules that are already loaded
