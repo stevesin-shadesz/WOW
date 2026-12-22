@@ -349,7 +349,8 @@ end
 --          (AUTO_AOE_AT+ targets), AoE when it's on single target; click again (or shift-click) for automatic.
 --   The forced mode clears when combat ends, so every pull starts automatic.
 --   Forced AoE treats the fight as at least FORCED_AOE_COUNT targets (more if more are counted).
---   Boss fights ignore the toggle: they always use the automatic count and the boss / per-boss rules.
+--   Boss fights never use the toggle: pressing it during one does nothing, and a boss fight starting
+--   clears any forced mode, so the automatic count and the boss / per-boss rules always apply.
 local AUTO_AOE_AT = 3
 local FORCED_AOE_COUNT = 3
 local toggleCtx
@@ -386,7 +387,10 @@ end
 local function countTargets()
     MaxDps.ToggleCtx = toggleCtx                  -- the active spec answers the macro
     local m = MaxDps.ForceMode
-    if m and toggleBossFight() then m = nil end   -- toggle is for trash only
+    if m and toggleBossFight() then               -- toggle is for trash only: a boss fight clears it
+        m = nil
+        if toggleCtx and toggleCtx.bossClear then toggleCtx.bossClear() end
+    end
     if m == "st" then return 1, 1 end
     local t, sure = rawCountTargets()
     t = t or 0
@@ -474,6 +478,14 @@ local function toggleFlip(toAuto)
         toggleAnnounce("Forced AoE (" .. n .. " target" .. (n == 1 and "" or "s") .. " counted) - until combat ends")
     end
 end
+local function toggleBossClear()
+    if MaxDps.ForceMode then
+        MaxDps.ForceMode = nil
+        local _, why = toggleBossFight()
+        toggleLast.result = "cleared: " .. tostring(why)
+        toggleAnnounce("boss fight - toggle cleared, boss rules apply (" .. tostring(why) .. ")")
+    end
+end
 local function toggleReset()
     if MaxDps.ForceMode then
         MaxDps.ForceMode = nil
@@ -491,7 +503,7 @@ local function toggleStatus()
         toggleLast.at and string.format("%.1fs ago", GetTime() - toggleLast.at) or "-",
         tostring(toggleLast.shift), toggleLast.result))
 end
-toggleCtx = { flip = toggleFlip, reset = toggleReset, status = toggleStatus }
+toggleCtx = { flip = toggleFlip, reset = toggleReset, status = toggleStatus, bossClear = toggleBossClear }
 MaxDps.ToggleStatus = function()
     local ctx = MaxDps.ToggleCtx or toggleCtx
     ctx.status()

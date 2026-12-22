@@ -58,6 +58,7 @@ With MaxDps's "Enable on combat" option on, the class module only loads at your 
 - The forced mode clears when combat ends, so every pull starts automatic.
 - Toggle messages show only in a chat tab named **DPS** (any letter case). Without that tab they go to the normal MaxDps chat line.
 - The mode also shows briefly in yellow near the top-centre of the screen, in its own frame. Set `TOGGLE_SCREEN_TEXT = false` in the module to turn that off.
-- Trash pulls only: in a boss fight (between the game's encounter start and end, a boss frame up, or a boss target) the toggle does nothing, and the boss / per-boss rules apply.
+- Trash pulls only: in a boss fight (between the game's encounter start and end, a boss frame up, or a boss target) pressing it does nothing, and the boss / per-boss rules apply.
+- A boss fight starting also clears any mode you forced on trash (e.g. a chain pull into the boss), so it never carries into the boss or comes back after it.
 - Not switching? Run `/run MaxDps.ToggleStatus()`: it shows the mode, whether the boss check is blocking it and why, the counted targets, and what your last press did. This is a status command only; it does not switch the mode.
 - Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.
