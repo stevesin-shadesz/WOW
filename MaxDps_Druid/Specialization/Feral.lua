@@ -422,6 +422,9 @@ local function rawCountTargets()
             if CFG.COUNT_ONLY_DAMAGED and not dummy and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
                 engaged = false
             end
+            -- dummies you aren't targeting only count if they're AoE (Cleave) dummies: packed
+            -- single-target dummies (e.g. in Silvermoon) would otherwise switch you to AoE
+            if dummy and not isTarget and not uname:find("Cleave") then engaged = false end
             local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
             if counted then n = n + 1 end
             unitLog[#unitLog + 1] = string.format("%s %s: counted=%s inCombat=%s inRange=%s hp=%s/%s",
