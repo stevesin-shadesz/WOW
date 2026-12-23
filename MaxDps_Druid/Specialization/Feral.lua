@@ -33,8 +33,10 @@ local CFG = {
     TF_DURATION          = 10,   -- Tiger's Fury duration (backup timer, and the Frantic Frenzy delay check)
     BERSERK_DURATION     = 15,   -- Berserk backup timer
     RAKE_MAX_TARGETS     = 5,    -- AoE: Rake only up to this many targets
-    RIP_BASE, RIP_PER_CP = 4, 4, -- backup Rip duration: base + per combo point
-    PW_RIP_BASE, PW_RIP_PER_CP = 2, 2, -- backup Rip duration from Primal Wrath
+    RIP_BASE             = 4,    -- backup Rip duration: base + per combo point
+    RIP_PER_CP           = 4,
+    PW_RIP_BASE          = 2,    -- backup Rip duration from Primal Wrath
+    PW_RIP_PER_CP        = 2,
     RAKE_DURATION        = 15,   -- backup timers
     MF_DURATION          = 18,
     TF_SNAPSHOT          = 1.15, -- snapshot strength with Tiger's Fury
@@ -307,9 +309,9 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
     if not name then return end
     if name == NAMES.Rip then
-        ripUntil = now + CFG.RIP_BASE + CFG.RIP_PER_CP * lastCP
+        ripUntil = now + CFG.RIP_BASE + CFG.RIP_PER_CP * math.max(lastCP, CFG.FINISH_CP)
     elseif name == NAMES.PrimalWrath then
-        ripUntil = now + CFG.PW_RIP_BASE + CFG.PW_RIP_PER_CP * lastCP
+        ripUntil = now + CFG.PW_RIP_BASE + CFG.PW_RIP_PER_CP * math.max(lastCP, CFG.FINISH_CP)
     elseif name == NAMES.Rake then
         rakeUntil, rakeSnap = now + CFG.RAKE_DURATION, snapNow(now, true)
     elseif name == NAMES.Moonfire then
@@ -848,7 +850,7 @@ function Druid:Feral()
 
     local targets = countTargets()
     local cp = num(UnitPower("player", Enum.PowerType.ComboPoints))
-    if cp then lastCP = cp end
+    if cp and cp > 0 then lastCP = cp end   -- keep the last non-zero value: a finisher spends them all
     local energy = num(UnitPower("player", Enum.PowerType.Energy))
     local energyMax = num(UnitPowerMax("player", Enum.PowerType.Energy))
     local form = num(safe(GetShapeshiftFormID))
