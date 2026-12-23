@@ -837,6 +837,15 @@ function Druid:Feral()
         return true
     end
 
+    -- channeling (Convoke the Spirits): keep showing Convoke until the channel ends, so the
+    -- next button doesn't cut it short
+    local chOk, chName = pcall(UnitChannelInfo, "player")
+    if chOk and type(chName) ~= "nil" then
+        dbg.list, dbg.spell = "channeling - wait for it to finish", ids.Convoke
+        MaxDps.customRotationEabled = true
+        return (known(ids.Convoke) and ids.Convoke) or 0
+    end
+
     local targets = countTargets()
     local cp = num(UnitPower("player", Enum.PowerType.ComboPoints))
     if cp then lastCP = cp end
