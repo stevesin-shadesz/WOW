@@ -904,6 +904,8 @@ function Druid:Feral()
             local tfLate = tfIn == nil or tfIn >= 999 or tfIn > ripLeft
             if tfUp or (not tfReady and tfLate) then return "Rip" end
         end
+        -- Ravage up: Bite at full combo points as soon as it's affordable (no 50 energy wait)
+        if ravage and finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end   -- 2b
         if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end  -- 3
         local s = syncedCooldowns(); if s then return s end                                        -- 4
         if tfIn and tfIn > shift and tfIn <= CFG.TF_SOON + shift and energy and energyMax          -- 5
