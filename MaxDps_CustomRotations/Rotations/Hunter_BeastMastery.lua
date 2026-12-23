@@ -808,8 +808,13 @@ function Hunter:BeastMastery()
     do
         local bcA, _, bcExp = buff("BeastCleave")
         local timerLeft = math.max(0, bcUntil - now)
+        local tracked = false   -- Beast Cleave in the Cooldown Manager (Tracked Buffs or Tracked Bars)
+        for _, n in ipairs(viewerTrackedNames()) do
+            if n == AURAS.BeastCleave or n == AURAS.BeastCleave .. "(on)" then tracked = true break end
+        end
         if bcExp then bcLeft = math.max(0, bcExp - now)
         elseif bcA then bcLeft = timerLeft > 0 and timerLeft or CFG.BEAST_CLEAVE_DURATION
+        elseif tracked then bcLeft = 0          -- tracked and not shown as active: it's down, whatever the timer says
         else bcLeft = timerLeft end
     end
     local bcUp = bcLeft > shift
