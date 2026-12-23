@@ -33,7 +33,8 @@ local CFG = {
     KC_BANK_BW           = 3,    -- bank a Kill Command charge if Bestial Wrath is ready within this many seconds
     KC_BANK_HOWL         = 4,    -- ... or Howl of the Pack Leader within this many seconds
     BEAST_CLEAVE_DURATION = 6,   -- backup Beast Cleave timer from your Wild Thrash casts (the buff's own time is used when readable)
-    WT_AFTER_BW          = 3,    -- AoE: "Wild Thrash right after Bestial Wrath" within this many seconds of casting it
+    WT_AFTER_BW          = 3,
+    KC_ANY_AT            = 4,    -- AoE: Kill Command on cooldown at this many targets or more (no Nature's Ally needed)    -- AoE: "Wild Thrash right after Bestial Wrath" within this many seconds of casting it
     COBRA_FANG_PACK      = 3,    -- Cobra Shot ahead of Barbed Shot at this many Cobra Fang stacks (Pack Leader)
     COBRA_FANG_DARK      = 4,    -- ... (Dark Ranger, or no hero talent found)
     HERO                 = nil,  -- nil = detect; "pack" or "dark" forces it
@@ -61,7 +62,7 @@ local NAMES = {
 }
 local FALLBACK_ID = {
     HuntersMark = 257284, BarbedShot = 217200, BestialWrath = 19574, KillCommand = 34026, CobraShot = 193455,
-    HowlTalent = 471876, BlackArrow = 466930,
+    HowlTalent = 471876, BlackArrow = 466930, WildThrash = 1264359,
 }
 local AURAS = {
     NaturesAlly = "Nature's Ally", CobraFang = "Cobra Fang", Howl = "Howl of the Pack Leader",
@@ -829,7 +830,7 @@ function Hunter:BeastMastery()
             local hold = bcUp and bwIn ~= nil and bwIn < 999 and bwIn <= bcLeft
             if not hold then return "WildThrash" end
         end
-        if na and ready("KillCommand") then return "KillCommand" end                                    -- 5
+        if (na or targets >= CFG.KC_ANY_AT) and ready("KillCommand") then return "KillCommand" end      -- 5
         if cfUp and bcUp and ready("CobraShot") then return "CobraShot" end                             -- 6
         if ready("BarbedShot") then return "BarbedShot" end                                             -- 7
         if ready("CobraShot") and not (wtIn ~= nil and wtIn > shift and wtIn < gcd + shift) then        -- 8
