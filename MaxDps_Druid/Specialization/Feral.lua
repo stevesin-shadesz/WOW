@@ -775,22 +775,16 @@ function Druid:Feral()
     if gs and gd and gs > 0 then shiftEnd = math.max(shiftEnd, gs + gd) end
     local shift = shiftEnd - now
 
-    -- spells: your current version, only if known and on your bars
+    -- spells: your current version, only if known
     local ids, cdRem, cdHow = {}, {}, {}
     for k in pairs(NAMES) do ids[k] = idOf(k) end
     ids.Moonfire = FALLBACK_ID.Moonfire          -- the Cat Form Moonfire (Lunar Inspiration), never the caster one
     local lunarInsp = known(LUNAR_INSPIRATION) or known(FALLBACK_ID.Moonfire)
-    local function onBar(id)
-        local bars = MaxDps.Spells
-        if type(bars) ~= "table" or next(bars) == nil then return true end
-        if bars[id] then return true end
-        local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
-        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
-        return (base and bars[base] or over and bars[over]) and true or false
-    end
     local function have(k)
         if k == "Moonfire" then return lunarInsp end
-        return known(ids[k]) and onBar(ids[k])
+        -- known is enough: a spell inside a macro isn't seen "on your bars", and skipping it
+        -- would hide it from the rotation
+        return known(ids[k])
     end
     -- your energy, and free casts: Clearcasting (Shred / Swipe), Apex Predator's Craving (Ferocious Bite)
     local energyNow = num(UnitPower("player", Enum.PowerType.Energy))
@@ -893,14 +887,15 @@ function Druid:Feral()
         if tfIn and tfIn > shift and tfIn <= CFG.TF_SOON + shift and energy and energyMax          -- 5
             and energyMax > 0 and energy / energyMax * 100 > CFG.ENERGY_DUMP_PCT then
             if finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end
-            if ready("Shred") then return "Shred" end
+            if not finisher and ready("Shred") then return "Shred" end
         end
         if tfReady then return "TigersFury" end                                                    -- 6
         -- Feral Frenzy (or Frantic Frenzy): gives 5 combo points, so only at FF_MAX_CP or fewer
         if ready(FF) and (cp == nil or cp <= CFG.FF_MAX_CP) then return FF end                      -- 6b
         if rakeNeeded() and ready("Rake") then return "Rake" end                                   -- 7
         if mfNeeded() and ready("Moonfire") then return "Moonfire" end                             -- 8
-        if ready("Shred") then return "Shred" end                                                  -- 9
+        -- builders only below full combo points (at full: pool for the finisher instead)
+        if not finisher and ready("Shred") then return "Shred" end                                 -- 9
     end
     local function aoe()
         if apex and ready("FerociousBite") then return "FerociousBite" end                         -- 1
@@ -914,11 +909,11 @@ function Druid:Feral()
             if not hold then return "TigersFury" end
         end
         if ready(FF) then return FF end                                                            -- 7
-        if berserkUp and ready("Swipe") then return "Swipe" end                                    -- 8
-        if cc and ready("Swipe") then return "Swipe" end                                           -- 9
+        if not finisher and berserkUp and ready("Swipe") then return "Swipe" end                   -- 8
+        if not finisher and cc and ready("Swipe") then return "Swipe" end                          -- 9
         if targets <= CFG.RAKE_MAX_TARGETS and rakeLeft <= CFG.RAKE_PANDEMIC + shift
             and ready("Rake") then return "Rake" end                                               -- 10
-        if ready("Swipe") then return "Swipe" end                                                  -- 11
+        if not finisher and ready("Swipe") then return "Swipe" end                                 -- 11
     end
 
     local isBoss, bossSrc = bossFight()
