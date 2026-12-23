@@ -692,6 +692,7 @@ MaxDps.FeralDebug = function()
         s1(dbg.rip), s1(dbg.rake), dbg.rakeSnap or 1, dbg.rakeNow or 1, s1(dbg.mf), dbg.mfSnap or 1, dbg.mfNow or 1, tostring(dbg.dotSrc)))
     out(string.format("buffs: tigersFury=%s berserk=%s apex=%s clearcasting=%s  tigersFury in %ss  frenzy in %ss  lunarInspiration=%s",
         tostring(dbg.tf), tostring(dbg.bers), tostring(dbg.apex), tostring(dbg.cc), s1(dbg.tfIn), s1(dbg.ffIn), tostring(dbg.li)))
+    out("ravage (Ferocious Bite turned into Ravage)=" .. tostring(dbg.ravage))
     out("clearcasting from: " .. tostring(buffSrc.Clearcasting))
     local tracked = viewerTrackedNames()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
@@ -855,6 +856,15 @@ function Druid:Feral()
     local tfUp = tfActive(now)
     local berserkUp = buff("Berserk") or buff("Incarnation") or now < berserkUntil
     local apex = buff("Apex")
+    -- Ravage (Druid of the Claw): Ferocious Bite's button has turned into Ravage
+    local ravage = false
+    do
+        local over = ids.FerociousBite and FindSpellOverrideByID and num(safe(FindSpellOverrideByID, ids.FerociousBite))
+        if over and over ~= 0 and over ~= ids.FerociousBite then
+            local n = str(safe(C_Spell.GetSpellName, over))
+            ravage = (n == nil) or n == "Ravage"
+        end
+    end
     local cc = buff("Clearcasting")
     local tfIn = known(ids.TigersFury) and cd("TigersFury") or nil
     local tfReady = ready("TigersFury")
@@ -903,6 +913,8 @@ function Druid:Feral()
     local function aoe()
         if apex and ready("FerociousBite") then return "FerociousBite" end                         -- 1
         if finisher and ripPandemic and ready("PrimalWrath") then return "PrimalWrath" end         -- 2
+        -- Ravage up: AoE Bite at full combo points, as soon as it's affordable (no 50 energy, no Rip check)
+        if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- 2b
         if tfUp and ready("Berserk") then return "Berserk" end                                     -- 3
         if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end  -- 4
         local s = syncedCooldowns(); if s then return s end                                        -- 5
@@ -975,6 +987,7 @@ function Druid:Feral()
         targets, list, spell, cp, energy, energyMax, inCat
     dbg.rip, dbg.rake, dbg.mf, dbg.dotSrc = ripLeft, rakeLeft, mfLeft, dotSrc
     dbg.rakeSnap, dbg.rakeNow, dbg.mfSnap, dbg.mfNow = rakeSnap, rakeNow, mfSnap, mfNow
+    dbg.ravage = ravage
     dbg.tf, dbg.bers, dbg.apex, dbg.cc, dbg.tfIn, dbg.ffIn, dbg.li = tfUp, berserkUp, apex, cc, tfIn, ffIn, lunarInsp
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
