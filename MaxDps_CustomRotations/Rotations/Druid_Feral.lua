@@ -198,19 +198,53 @@ end
 -- returns up (true/false), expiration time or nil
 -- other names a buff can show under (the Cooldown Manager lists Clearcasting as "Omen of Clarity")
 local AURA_ALT = { Clearcasting = { "Omen of Clarity" } }
+-- Cooldown Manager state of one buff: true = shown active, false = tracked but not active, nil = not tracked
+local function viewerBuffState(name)
+    local cv = C_CooldownViewer
+    if not (cv and cv.GetCooldownViewerCooldownInfo) then return nil end
+    local found = nil
+    for _, vname in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local viewer = _G[vname]
+        local pool = viewer and viewer.itemFramePool
+        if pool and pool.EnumerateActive then
+            for item in pool:EnumerateActive() do
+                local cid = item.GetCooldownID and num(safe(item.GetCooldownID, item))
+                local info = cid and safe(cv.GetCooldownViewerCooldownInfo, cid)
+                local sid = info and (num(info.overrideSpellID) or num(info.spellID))
+                if sid and str(C_Spell.GetSpellName(sid)) == name then
+                    if bool(item.isActive) == true then return true end
+                    found = false
+                end
+            end
+        end
+    end
+    return found
+end
+-- an alternative name is trusted only once it has been seen switching off (a real proc),
+-- so an always-on passive (e.g. the Omen of Clarity talent) never counts as Clearcasting
+local altSeenOff = {}
+local buffSrc = {}
 local function buff(key)
     local names = { AURAS[key] }
     for _, n in ipairs(AURA_ALT[key] or {}) do names[#names + 1] = n end
     local hidden = InCombatLockdown()
     for _, name in ipairs(names) do
         local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", name, "HELPFUL")
-        if a ~= nil and not isSecret(a) then return true, num(a.expirationTime) end
+        if a ~= nil and not isSecret(a) then buffSrc[key] = "aura" return true, num(a.expirationTime) end
         if a ~= nil then hidden = true end
     end
-    if not hidden then return false end
-    for _, name in ipairs(names) do
-        if viewerBuffActive(name) == true then return true end
+    if not hidden then buffSrc[key] = "not up" return false end
+    if viewerBuffActive(AURAS[key]) == true then buffSrc[key] = "Cooldown Manager" return true end
+    for _, name in ipairs(AURA_ALT[key] or {}) do
+        local st = viewerBuffState(name)
+        if st == false then altSeenOff[name] = true end
+        if st == true then
+            if altSeenOff[name] then buffSrc[key] = "Cooldown Manager (" .. name .. ")" return true end
+            buffSrc[key] = name .. " always on: ignored (passive?)"
+            return false
+        end
     end
+    buffSrc[key] = "not up"
     return false
 end
 
@@ -657,6 +691,7 @@ MaxDps.FeralDebug = function()
         s1(dbg.rip), s1(dbg.rake), dbg.rakeSnap or 1, dbg.rakeNow or 1, s1(dbg.mf), dbg.mfSnap or 1, dbg.mfNow or 1, tostring(dbg.dotSrc)))
     out(string.format("buffs: tigersFury=%s berserk=%s apex=%s clearcasting=%s  tigersFury in %ss  frenzy in %ss  lunarInspiration=%s",
         tostring(dbg.tf), tostring(dbg.bers), tostring(dbg.apex), tostring(dbg.cc), s1(dbg.tfIn), s1(dbg.ffIn), tostring(dbg.li)))
+    out("clearcasting from: " .. tostring(buffSrc.Clearcasting))
     local tracked = viewerTrackedNames()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "TigersFury", "Berserk", "Convoke", "FeralFrenzy", "FranticFrenzy" }) do
@@ -774,8 +809,10 @@ function Druid:Feral()
     end
     local function usable(k, strict)   -- strict: also needs the energy now
         local ok, u, noPower = pcall(C_Spell.IsSpellUsable, ids[k])
-        if ok and bool(u) == false then return not strict and bool(noPower) == true end
-        -- the game says usable, or hides it: check the energy ourselves
+        local ub = ok and bool(u)
+        if ub == false then return not strict and bool(noPower) == true end
+        if ub == true then return true end          -- the game's answer (includes free Clearcasting casts)
+        -- the game hides it: check the energy ourselves
         if strict and energyNow then
             if (k == "Shred" or k == "Swipe") and ccNow then return true end
             if k == "FerociousBite" and apexNow then return true end
