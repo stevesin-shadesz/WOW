@@ -50,6 +50,7 @@ local CFG = {
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
+    SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon, true = show the ability you're pooling for
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
 }
 
@@ -939,17 +940,21 @@ function Druid:Feral()
     else
         key, list = singleTarget(), "single target"
     end
-    -- nothing affordable right now: run your priority again with energy ignored and show the ability
-    -- you're pooling for (e.g. Rip at 5 combo points, Rake when it's missing), not always Shred
+    -- nothing affordable right now: pooling energy. The icon stays empty (CFG.SHOW_POOL_TARGET = true
+    -- shows the ability you're pooling for instead); FeralDebug names it either way.
+    local pooling = false
     if not key and list ~= "not in Cat Form" then
         poolPass = true
         local savedBite = biteEnergy
         biteEnergy = true
-        if isAoe then key = aoe() else key = singleTarget() end
+        local poolFor
+        if isAoe then poolFor = aoe() else poolFor = singleTarget() end
         poolPass, biteEnergy = false, savedBite
-        if key then list = list .. " (pooling energy)" end
+        poolFor = poolFor or (isAoe and have("Swipe") and "Swipe") or "Shred"
+        list = list .. " (pooling energy for " .. (NAMES[poolFor] or poolFor) .. ")"
+        if CFG.SHOW_POOL_TARGET then key = poolFor else pooling = true end
     end
-    key = key or (isAoe and have("Swipe") and "Swipe") or "Shred"
+    if not pooling then key = key or (isAoe and have("Swipe") and "Swipe") or "Shred" end
 
     local modeText = (isAoe and "AoE" or "Single target")
     if isBoss then modeText = "Boss fight - " .. modeText end
@@ -962,8 +967,8 @@ function Druid:Feral()
     -- Tiger's Fury also glows on your bar (the game hides the glow while it's on cooldown)
     if known(ids.TigersFury) then MaxDps:GlowCooldownMidnight(ids.TigersFury, true) end
 
-    local spell = ids[key]
-    local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
+    local spell = key and ids[key]
+    local over = spell and FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
     if over and over ~= 0 and over ~= spell and known(over) then spell = over end
 
     for k in pairs(COOLDOWNS) do cd(k) end
