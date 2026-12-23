@@ -555,6 +555,7 @@ MaxDps.SubDebug = function()
         tostring(dbg.targets), tostring(dbg.aoe), tostring(dbg.cp), tostring(dbg.dance), tostring(dbg.blades),
         tostring(dbg.stealth), tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
         tostring(dbg.src)))
+    out("Coup de Grace active (Eviscerate turned into it)=" .. tostring(dbg.coup))
     out("burst macro buttons found: " .. tostring(burstButtons))
     out(string.format("Shadow Dance id=%s ready=%s (nil = game hides it) buttons=%s cooldownGlowsEnabled=%s",
         tostring(dbg.danceID), tostring(dbg.danceReady), tostring(dbg.danceOnBar), tostring(dbg.glowsOn)))
@@ -853,6 +854,13 @@ function Rogue:Subtlety()
         end
     end
 
+    -- true only while Eviscerate's button currently shows Coup de Grace
+    local function coupActive()
+        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, SB.Eviscerate))
+        return over ~= nil and over ~= 0 and over ~= SB.Eviscerate
+    end
+    dbg.coup = coupActive()
+
     local spell
     -- Shadow Dance on cooldown: main icon too, when the game says it's ready (off the GCD, so it goes first)
     if not inDance and danceReady == true and known(danceID) then
@@ -869,8 +877,11 @@ function Rogue:Subtlety()
         elseif enough then
             if noBlackPowder then
                 spell = pick("Coup de Grace", "Eviscerate")
-            else
+            elseif coupActive() then
+                -- Coup de Grace only while Eviscerate has actually turned into it (talent "known" isn't enough)
                 spell = pick("Coup de Grace", "Black Powder")
+            else
+                spell = pick("Black Powder")
             end
         end
         spell = spell or pick("Shuriken Storm")
