@@ -833,7 +833,13 @@ function Rogue:Subtlety()
         if bars[id] then return true end
         local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
         local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
-        return (base and bars[base] or over and bars[over]) and true or false
+        if (base and bars[base]) or (over and bars[over]) then return true end
+        -- MaxDps's list can miss a button (e.g. a macro); ask the game where the spell sits
+        if C_ActionBar and C_ActionBar.FindSpellActionButtons then
+            local slots = safe(C_ActionBar.FindSpellActionButtons, id)
+            if type(slots) == "table" and #slots > 0 then return true end
+        end
+        return false
     end
     -- false only if the spell can't be used at all right now; short on energy still counts as usable
     local function usableIgnoringEnergy(id)
@@ -842,19 +848,23 @@ function Rogue:Subtlety()
         if bool(usable) ~= false then return true end
         return bool(noPower) == true
     end
-    local function pick(...)
+    local function pickPass(needBar, ...)
         for i = 1, select("#", ...) do
             local name = select(i, ...)
             local info = safe(C_Spell.GetSpellInfo, name)
             local id = info and num(info.spellID)
-            -- must be known, on your bars, and not flatly unusable (e.g. Shadowstrike outside stealth)
-            if spellKnown(id) and onBar(id) and usableIgnoringEnergy(id) then
+            -- must be known and not flatly unusable (e.g. Shadowstrike outside stealth);
+            -- first pass prefers spells found on your bars
+            if spellKnown(id) and (not needBar or onBar(id)) and usableIgnoringEnergy(id) then
                 -- show what's actually on your bar (e.g. Coup de Grace replacing Eviscerate)
                 local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
                 if over and over ~= 0 and over ~= id and spellKnown(over) then return over end
                 return id
             end
         end
+    end
+    local function pick(...)
+        return pickPass(true, ...) or pickPass(false, ...)
     end
 
     -- true only while Eviscerate's button currently shows Coup de Grace
