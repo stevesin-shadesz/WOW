@@ -32,6 +32,8 @@ local CFG = {
     BS_CAP_SOON          = 2,    -- "Barbed Shot about to reach 2 charges": next charge in this many seconds or less
     KC_BANK_BW           = 3,    -- bank a Kill Command charge if Bestial Wrath is ready within this many seconds
     KC_BANK_HOWL         = 4,    -- ... or Howl of the Pack Leader within this many seconds
+    BEAST_CLEAVE_DURATION = 6,   -- backup Beast Cleave timer from your Wild Thrash casts (the buff's own time is used when readable)
+    WT_AFTER_BW          = 3,    -- AoE: "Wild Thrash right after Bestial Wrath" within this many seconds of casting it
     COBRA_FANG_PACK      = 3,    -- Cobra Shot ahead of Barbed Shot at this many Cobra Fang stacks (Pack Leader)
     COBRA_FANG_DARK      = 4,    -- ... (Dark Ranger, or no hero talent found)
     HERO                 = nil,  -- nil = detect; "pack" or "dark" forces it
@@ -63,7 +65,7 @@ local FALLBACK_ID = {
 }
 local AURAS = {
     NaturesAlly = "Nature's Ally", CobraFang = "Cobra Fang", Howl = "Howl of the Pack Leader",
-    HowlCooldown = "Howl of the Pack Leader Cooldown", BestialWrath = "Bestial Wrath",
+    HowlCooldown = "Howl of the Pack Leader Cooldown", BestialWrath = "Bestial Wrath", BeastCleave = "Beast Cleave",
 }
 -- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
 local managedNames = { ["Bestial Wrath"] = true }
@@ -199,6 +201,7 @@ local openerStep, combatStart = 1, nil
 local lastAnnounced
 local encName, encID
 local inEncounter = false
+local bcUntil, lastCastName, lastCastAt = 0, nil, 0   -- Beast Cleave backup timer, your last cast
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -238,6 +241,8 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     sid = num(sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
     if not name then return end
+    lastCastName, lastCastAt = name, now
+    if name == NAMES.WildThrash then bcUntil = now + CFG.BEAST_CLEAVE_DURATION end
     -- opener: the step you just cast is done
     local step = OPENER_STEPS[openerStep]
     if step then
@@ -598,6 +603,8 @@ MaxDps.BMDebug = function()
         tostring(dbg.focus), tostring(dbg.hero), tostring(dbg.opener)))
     out(string.format("buffs: naturesAlly=%s cobraFang=%s (need %s) howlReady=%s howlIn=%s bestialWrath=%s",
         tostring(dbg.na), tostring(dbg.cf), tostring(dbg.cfNeed), tostring(dbg.howl), fmtSec(dbg.howlIn), tostring(dbg.bwUp)))
+    out(string.format("AoE: beastCleave %s left  wildThrash in %s  rightAfterBestialWrath=%s",
+        fmtSec(dbg.bcLeft), fmtSec(dbg.wtIn), tostring(dbg.afterBW)))
     out(string.format("barbed shot charges=%s next in %s  kill command charges=%s  bestial wrath in %s",
         tostring(dbg.bsCh), fmtSec(dbg.bsNext), tostring(dbg.kcCh), fmtSec(dbg.bwIn)))
     local tracked = viewerTrackedNames()
@@ -796,13 +803,32 @@ function Hunter:BeastMastery()
             return "CobraShot"                                                                          -- 7
         end
     end
+    -- Beast Cleave: the buff's own time when readable, else the Cooldown Manager / your Wild Thrash casts
+    local bcLeft
+    do
+        local bcA, _, bcExp = buff("BeastCleave")
+        local timerLeft = math.max(0, bcUntil - now)
+        if bcExp then bcLeft = math.max(0, bcExp - now)
+        elseif bcA then bcLeft = timerLeft > 0 and timerLeft or CFG.BEAST_CLEAVE_DURATION
+        else bcLeft = timerLeft end
+    end
+    local bcUp = bcLeft > shift
+    local wtIn = have("WildThrash") and cd("WildThrash") or nil
+    local afterBW = lastCastName == NAMES.BestialWrath and now - lastCastAt <= CFG.WT_AFTER_BW
     local function aoe()
-        if bsCapSoon and ready("BarbedShot") then return barbed() end                                   -- 1
-        if ready("BestialWrath") then return "BestialWrath" end                                         -- 2
-        if ready("WildThrash") then return "WildThrash" end                                             -- 2b (always 2+ targets here)
-        if na and ready("KillCommand") then return "KillCommand" end                                    -- 3
-        local s = barbed(); if s then return s end                                                      -- 4
-        if ready("CobraShot") then return "CobraShot" end                                               -- 5
+        if (afterBW or not bcUp) and ready("WildThrash") then return "WildThrash" end                   -- 1
+        if bsCapSoon and ready("BarbedShot") then return "BarbedShot" end                               -- 2
+        if bcUp and ready("BestialWrath") then return "BestialWrath" end                                -- 3
+        if ready("WildThrash") then                                                                     -- 4
+            local hold = bcUp and bwIn ~= nil and bwIn < 999 and bwIn <= bcLeft
+            if not hold then return "WildThrash" end
+        end
+        if na and ready("KillCommand") then return "KillCommand" end                                    -- 5
+        if cfUp and bcUp and ready("CobraShot") then return "CobraShot" end                             -- 6
+        if ready("BarbedShot") then return "BarbedShot" end                                             -- 7
+        if ready("CobraShot") and not (wtIn ~= nil and wtIn > shift and wtIn < gcd + shift) then        -- 8
+            return "CobraShot"
+        end
     end
 
     local isBoss, bossSrc = bossFight()
@@ -843,7 +869,10 @@ function Hunter:BeastMastery()
         if isAoe then key, list = aoe(), "AoE" else key, list = singleTarget(), "single target" end
     end
     -- nothing ready (e.g. holding Cobra Shot for Bestial Wrath): show what comes next
-    key = key or (have("BestialWrath") and bwIn ~= nil and bwIn < 999 and "BestialWrath")
+    -- (only the spell you're waiting on, and only when it's less than one global cooldown away)
+    local soon = gcd + shift
+    key = key or (isAoe and wtIn ~= nil and wtIn <= soon and "WildThrash")
+        or (have("BestialWrath") and bwIn ~= nil and bwIn <= soon and "BestialWrath")
         or (have("CobraShot") and "CobraShot") or "BarbedShot"
 
     local modeText = (isAoe and "AoE" or "Single target")
@@ -869,6 +898,7 @@ function Hunter:BeastMastery()
     dbg.targets, dbg.list, dbg.spell, dbg.focus, dbg.hero = targets, list, spell, focus, hero or "none found"
     dbg.opener = openerStep <= #OPENER_STEPS and (openerStep .. "/" .. #OPENER_STEPS) or "done"
     dbg.na, dbg.cf, dbg.cfNeed, dbg.howl, dbg.howlIn, dbg.bwUp = na, cfStacks, cfNeed, howl, howlIn, bwUp
+    dbg.bcLeft, dbg.wtIn, dbg.afterBW = bcLeft, wtIn, afterBW
     dbg.bsCh, dbg.bsNext, dbg.kcCh, dbg.bwIn = bsCh, bsNext, kcCh, bwIn
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
