@@ -191,8 +191,9 @@ end
 ---------------------------------------------------------------------------
 local OPENER_ST  = { "HuntersMark", "BarbedShot", "BarbedShot", "BestialWrath", "KillCommand",
                      "CobraShot", "BarbedShot", "KillCommand" }
-local OPENER_AOE = { "HuntersMark", "BarbedShot", "BarbedShot", "BestialWrath", "KillCommand",
-                     "CobraShot", "KillCommand" }
+-- AoE: only Hunter's Mark, then straight to the AoE priority (Wild Thrash first while Beast Cleave is down,
+-- then Bestial Wrath with Beast Cleave up)
+local OPENER_AOE = { "HuntersMark" }
 local OPENER_STEPS = OPENER_ST   -- picked at the start of each fight (single target / AoE)
 local openerStep, combatStart = 1, nil
 local lastAnnounced
