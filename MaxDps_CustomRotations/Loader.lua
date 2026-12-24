@@ -120,3 +120,59 @@ f:SetScript("OnEvent", function(_, event, name)
     local class = type(name) == "string" and name:match("^MaxDps_(%a+)$")
     if class and pending[class] then apply(class) end
 end)
+
+-- Healer specs: no MaxDps spell queue. Whenever MaxDps turns its rotation on while you're in a
+-- healer spec (login, each pull, talent changes), it is switched straight back off and its icon
+-- hidden; switching to a DPS or tank spec turns it back on.
+local HIDE_ON_HEALERS = true
+local function isHealer()
+    if not HIDE_ON_HEALERS then return false end
+    local ok, spec = pcall(GetSpecialization)
+    if not ok or not spec then return false end
+    local ok2, role = pcall(GetSpecializationRole, spec)
+    return ok2 and role == "HEALER"
+end
+local function hideMaxDps()
+    local MaxDps = _G.MaxDps
+    if not MaxDps then return end
+    if MaxDps.rotationEnabled and type(MaxDps.DisableRotation) == "function" then
+        pcall(MaxDps.DisableRotation, MaxDps, true)
+    end
+    if _G.MaxDpsSpellFrame then _G.MaxDpsSpellFrame:Hide() end
+end
+local healerHooked = false
+local function hookHealers()
+    local MaxDps = _G.MaxDps
+    if healerHooked or not MaxDps then return end
+    healerHooked = true
+    if type(MaxDps.EnableRotation) == "function" then
+        hooksecurefunc(MaxDps, "EnableRotation", function() if isHealer() then hideMaxDps() end end)
+    end
+    -- skip "Auto enable on combat" on healers (no chat line every pull)
+    local origCombat = MaxDps.PLAYER_REGEN_DISABLED
+    if type(origCombat) == "function" then
+        MaxDps.PLAYER_REGEN_DISABLED = function(self, ...)
+            if isHealer() then return end
+            return origCombat(self, ...)
+        end
+    end
+end
+local wasHealer
+local hw = CreateFrame("Frame")
+hw:RegisterEvent("PLAYER_LOGIN")
+hw:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+hw:SetScript("OnEvent", function()
+    hookHealers()
+    local MaxDps = _G.MaxDps
+    local healer = isHealer()
+    if healer then
+        hideMaxDps()
+        if wasHealer ~= true then say("healer spec - MaxDps spell queue hidden") end
+    elseif wasHealer == true and MaxDps and not MaxDps.rotationEnabled and MaxDps.db
+        and MaxDps.db.global and not MaxDps.db.global.onCombatEnter and not InCombatLockdown() then
+        -- back on a DPS / tank spec: turn MaxDps back on (with 'Enable on combat' it starts at your next pull)
+        pcall(MaxDps.InitRotations, MaxDps, true)
+        pcall(MaxDps.EnableRotation, MaxDps, true)
+    end
+    wasHealer = healer
+end)
