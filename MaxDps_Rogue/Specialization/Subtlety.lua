@@ -718,7 +718,9 @@ local function idFor(name, fallback)
 end
 
 -- true / false when the game reveals whether a spell is off cooldown; nil when it hides it
-local function readyNow(id)
+-- offGcd: the spell ignores the GCD (Shadow Dance, Shadow Blades), so it's only ready when it
+-- really is, not "by the end of the current GCD"
+local function readyNow(id, offGcd)
     local ch = safe(C_Spell.GetSpellCharges, id)
     if ch then
         local cur = num(ch.currentCharges)
@@ -732,6 +734,7 @@ local function readyNow(id)
         if st <= 0 or du <= 1.5 then return true end
         local gcd = safe(C_Spell.GetSpellCooldown, 61304)
         local gEnd = gcd and num(gcd.startTime) and num(gcd.duration) and (gcd.startTime + gcd.duration) or 0
+        if offGcd then return st + du <= GetTime() + 0.05 end
         return st + du <= math.max(gEnd, GetTime()) + 0.05
     end
     local onGCD = bool(c.isOnGCD)
@@ -772,11 +775,13 @@ function Rogue:Subtlety()
     local danceID  = idFor("Shadow Dance", SB.ShadowDance)
     local bladesID = idFor("Shadow Blades", SB.ShadowBlades)
     local stID     = idFor("Secret Technique", SB.SecretTechnique)
+    local danceReady = readyNow(danceID, true)
+    local bladesReady = readyNow(bladesID, true)
     cdGlow(gb, true)
-    cdGlow(danceID, not inDance)   -- on cooldown (whenever ready), just not while already dancing
-    cdGlow(bladesID, inDance)
+    -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
+    cdGlow(danceID, not inDance and danceReady ~= false)   -- on cooldown, just not while already dancing
+    cdGlow(bladesID, inDance and bladesReady ~= false)
     cdGlow(stID, inDance and (cp == nil or enough))
-    local danceReady = readyNow(danceID)
     local gbReady = readyNow(gb)
     local stReady = readyNow(stID)
     dbg.stID, dbg.stReady = stID, stReady
