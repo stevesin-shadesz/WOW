@@ -71,6 +71,8 @@ local managedNames = { ["Bestial Wrath"] = true }
 local COOLDOWNS = { BarbedShot = true, BestialWrath = true, KillCommand = true, WildThrash = true }
 -- spells that need the Focus now
 local FOCUS = { KillCommand = true, CobraShot = true }
+-- Focus costs, used when the game hides whether you can afford a spell (the game's own cost is read first)
+local FOCUS_COST = { KillCommand = 30, CobraShot = 35 }
 
 local GetItemCooldown = C_Item.GetItemCooldown
 local usedTrinkets = {}
@@ -698,19 +700,30 @@ function Hunter:BeastMastery()
     -- spells: your current version, only if known and on your bars
     local ids, cdRem, cdHow = {}, {}, {}
     for k in pairs(NAMES) do ids[k] = idOf(k) end
-    local function onBar(id)
-        local bars = MaxDps.Spells
-        if type(bars) ~= "table" or next(bars) == nil then return true end
-        if bars[id] then return true end
-        local base = FindBaseSpellByID and num(safe(FindBaseSpellByID, id))
-        local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, id))
-        return (base and bars[base] or over and bars[over]) and true or false
+    -- known is enough: a spell inside a macro isn't seen "on your bars", and skipping it would hide it
+    local function have(k) return known(ids[k]) end
+    local focusNow = num(UnitPower("player", Enum.PowerType.Focus))
+    local function costOf(k)
+        local costs = safe(C_Spell.GetSpellPowerCost, ids[k])
+        if type(costs) == "table" then
+            for _, c in ipairs(costs) do
+                local t, amt = num(c.type), num(c.cost)
+                if amt and (t == nil or t == Enum.PowerType.Focus) then return amt end
+            end
+        end
+        return FOCUS_COST[k]
     end
-    local function have(k) return known(ids[k]) and onBar(ids[k]) end
     local function usable(k, strict)   -- strict: also needs the Focus now
         local ok, u, noPower = pcall(C_Spell.IsSpellUsable, ids[k])
-        if not ok or bool(u) ~= false then return true end
-        return not strict and bool(noPower) == true
+        local ub = ok and bool(u)
+        if ub == false then return not strict and bool(noPower) == true end
+        if ub == true then return true end          -- the game's answer
+        -- the game hides it: check the Focus ourselves
+        if strict and focusNow then
+            local cost = costOf(k)
+            if cost and focusNow < cost then return false end
+        end
+        return true
     end
     local function cd(k)
         if cdRem[k] == nil then
@@ -872,12 +885,9 @@ function Hunter:BeastMastery()
     if not key then
         if isAoe then key, list = aoe(), "AoE" else key, list = singleTarget(), "single target" end
     end
-    -- nothing ready (e.g. holding Cobra Shot for Bestial Wrath): show what comes next
-    -- (only the spell you're waiting on, and only when it's less than one global cooldown away)
-    local soon = gcd + shift
-    key = key or (isAoe and wtIn ~= nil and wtIn <= soon and "WildThrash")
-        or (have("BestialWrath") and bwIn ~= nil and bwIn <= soon and "BestialWrath")
-        or (have("CobraShot") and "CobraShot") or "BarbedShot"
+    -- nothing ready or affordable (out of Focus, cooldowns not up yet, holding Cobra Shot for
+    -- Bestial Wrath): the icon stays empty until something is - never a spell you can't cast yet
+    if not key then list = (list or "") .. " (waiting: nothing ready)" end
 
     local modeText = (isAoe and "AoE" or "Single target")
     if isBoss then modeText = "Boss fight - " .. modeText end
@@ -890,8 +900,8 @@ function Hunter:BeastMastery()
     -- Bestial Wrath also glows on your bar (the game hides the glow while it's on cooldown)
     if known(ids.BestialWrath) then MaxDps:GlowCooldownMidnight(ids.BestialWrath, true) end
 
-    local spell = ids[key]
-    local over = FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
+    local spell = key and ids[key]
+    local over = spell and FindSpellOverrideByID and num(safe(FindSpellOverrideByID, spell))
     if over and over ~= 0 and over ~= spell and known(over) then spell = over end
 
     for k in pairs(COOLDOWNS) do cd(k) end
