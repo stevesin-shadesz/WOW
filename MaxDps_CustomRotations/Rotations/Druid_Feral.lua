@@ -812,6 +812,7 @@ function Druid:Feral()
     local gs, gd = g and num(g.startTime), g and num(g.duration)
     if gs and gd and gs > 0 then shiftEnd = math.max(shiftEnd, gs + gd) end
     local shift = shiftEnd - now
+    local offShift = 0   -- off-GCD spells: ready now (or at the end of a channel)
 
     -- spells: your current version, only if known
     local ids, cdRem, cdHow = {}, {}, {}
@@ -867,18 +868,29 @@ function Druid:Feral()
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
             -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
-            return r <= (OFF_GCD[k] and 0.05 or shift + 0.05)
+            return r <= (OFF_GCD[k] and offShift or shift) + 0.05
         end
         return true
     end
 
-    -- channeling (Convoke the Spirits): keep showing Convoke until the channel ends, so the
-    -- next button doesn't cut it short
-    local chOk, chName = pcall(UnitChannelInfo, "player")
-    if chOk and type(chName) ~= "nil" then
-        dbg.list, dbg.spell = "channeling - wait for it to finish", ids.Convoke
-        MaxDps.customRotationEabled = true
-        return (known(ids.Convoke) and ids.Convoke) or 0
+    -- channeling (Convoke the Spirits): show the spell to press when the channel ends.
+    -- The rotation looks ahead to the end of the channel (cooldowns ready by then count).
+    -- If the end time can't be read, keep showing Convoke as before.
+    local channeling = false
+    do
+        local chOk, chName, _, _, _, chEnd = pcall(UnitChannelInfo, "player")
+        if chOk and type(chName) ~= "nil" then
+            local e = num(chEnd)
+            if e and e > 0 then
+                channeling = true
+                shift = math.max(shift, e / 1000 - now)
+                offShift = math.max(0, e / 1000 - now)
+            else
+                dbg.list, dbg.spell = "channeling - wait for it to finish", ids.Convoke
+                MaxDps.customRotationEabled = true
+                return (known(ids.Convoke) and ids.Convoke) or 0
+            end
+        end
     end
 
     local targets = countTargets()
@@ -1050,6 +1062,7 @@ function Druid:Feral()
         d.last = now
     end
 
+    if channeling then list = (list or "") .. " (next after Convoke - let the channel finish)" end
     local modeText = (isAoe and "AoE" or "Single target")
     if isBoss then modeText = "Boss fight - " .. modeText end
     if ruleName then modeText = ruleName .. ": " .. modeText end
