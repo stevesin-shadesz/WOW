@@ -281,6 +281,24 @@ local function snapNow(now, forRake)
     return m
 end
 
+-- downtime report: how long the icon was blank in a fight, and what it was waiting for
+local downtime = { last = nil, total = 0, blank = 0, why = {}, tfWait = 0 }
+local function downtimeReport()
+    local d = downtime
+    if d.total >= 10 then
+        local parts = {}
+        for k, v in pairs(d.why) do parts[#parts + 1] = { k, v } end
+        table.sort(parts, function(a, b) return a[2] > b[2] end)
+        local txt = {}
+        for _, e in ipairs(parts) do txt[#txt + 1] = string.format("%s %.0fs", NAMES[e[1]] or e[1], e[2]) end
+        out(string.format("fight %.0fs: icon blank %.0f%% (%.0fs)%s. Tiger's Fury shown but not pressed: %.1fs",
+            d.total, d.blank / d.total * 100, d.blank,
+            #txt > 0 and (" - waiting for energy for: " .. table.concat(txt, ", ")) or "", d.tfWait))
+    end
+    d.last, d.total, d.blank, d.tfWait = nil, 0, 0, 0
+    wipe(d.why)
+end
+
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -302,6 +320,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
         ripUntil, rakeUntil, mfUntil, rakeSnap, mfSnap = 0, 0, 0, 1, 1
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
+        downtimeReport()
         lastAnnounced = nil
         if inEncounter and bool(UnitExists("boss1")) ~= true then
             inEncounter, encID, encName = false, nil, nil
@@ -1001,7 +1020,7 @@ function Druid:Feral()
     end
     -- nothing affordable right now: pooling energy. The icon stays empty (CFG.SHOW_POOL_TARGET = true
     -- shows the ability you're pooling for instead); FeralDebug names it either way.
-    local pooling = false
+    local pooling, poolName = false, nil
     if not key and list ~= "not in Cat Form" then
         poolPass = true
         local savedBite = biteEnergy
@@ -1010,10 +1029,26 @@ function Druid:Feral()
         if isAoe then poolFor = aoe() else poolFor = singleTarget() end
         poolPass, biteEnergy = false, savedBite
         poolFor = poolFor or (isAoe and have("Swipe") and "Swipe") or "Shred"
+        poolName = poolFor
         list = list .. " (pooling energy for " .. (NAMES[poolFor] or poolFor) .. ")"
         if CFG.SHOW_POOL_TARGET then key = poolFor else pooling = true end
     end
     if not pooling then key = key or (isAoe and have("Swipe") and "Swipe") or "Shred" end
+
+    -- downtime report (printed when combat ends)
+    if inCombat then
+        local d = downtime
+        if d.last then
+            local step = math.min(now - d.last, 0.5)
+            d.total = d.total + step
+            if pooling then
+                d.blank = d.blank + step
+                if poolName then d.why[poolName] = (d.why[poolName] or 0) + step end
+            end
+            if key == "TigersFury" then d.tfWait = d.tfWait + step end
+        end
+        d.last = now
+    end
 
     local modeText = (isAoe and "AoE" or "Single target")
     if isBoss then modeText = "Boss fight - " .. modeText end
