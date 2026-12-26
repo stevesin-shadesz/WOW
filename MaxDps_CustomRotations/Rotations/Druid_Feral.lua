@@ -11,7 +11,8 @@ if not MaxDps then return end
 
      * Main icon: the single target (1 target) or AoE (2+ targets) priority. Cooldowns (Tiger's Fury,
        Berserk, Convoke the Spirits, Feral Frenzy / Frantic Frenzy) are only suggested when the GAME
-       says they're ready - never guessed. Berserk and Convoke wait for Tiger's Fury (synced).
+       says they're ready - never guessed. Priorities follow your guide: cooldowns, then finishers, then
+       builders. Berserk waits for Tiger's Fury; Convoke needs Rip, Tiger's Fury and Berserk.
      * Not in Cat Form: Cat Form is suggested first.
      * Buffs in combat: put Apex Predator's Craving, Tiger's Fury, Berserk, Clearcasting and
        Sudden Ambush in Blizzard's Cooldown Manager (Tracked Buffs). Rip, Rake and Moonfire on the
@@ -28,14 +29,13 @@ local CFG = {
     RIP_PANDEMIC         = 7.2,  -- "Rip in pandemic": this many seconds or less left
     RAKE_PANDEMIC        = 4.5,  -- "Rake in pandemic"
     MF_PANDEMIC          = 5.4,  -- "Moonfire in pandemic"
-    DOT_LOW              = 2,    -- Rake / Moonfire at this many seconds or less when Tiger's Fury isn't ready
-    TF_SOON              = 3,    -- "Tiger's Fury within 3 seconds": dump energy above ENERGY_DUMP_PCT
-    ENERGY_DUMP_PCT      = 80,
-    FF_MAX_CP            = 2,    -- single target: Feral Frenzy at this many combo points or fewer (it gives 5)
+    PW_REFRESH           = 6.5,  -- AoE: Primal Wrath when Rip has this many seconds or less (don't Bite under it)
+    CONVOKE_LENGTH       = 4,    -- Convoke only if Rip lasts longer than the channel
+    FF_HOLD_FOR_TF       = 5,    -- AoE: hold Frantic Frenzy for Tiger's Fury at most this long
     TF_DELAY_FOR_FF      = 2,    -- AoE: hold Tiger's Fury up to this long so Frantic Frenzy comes up inside it
     TF_DURATION          = 10,   -- Tiger's Fury duration (backup timer, and the Frantic Frenzy delay check)
     BERSERK_DURATION     = 15,   -- Berserk backup timer
-    RAKE_MAX_TARGETS     = 5,    -- AoE: Rake only up to this many targets
+    RAKE_MAX_TARGETS     = nil,  -- AoE: Rake only up to this many targets (nil = from your talents, per the guide)
     RIP_BASE             = 4,    -- backup Rip duration: base + per combo point
     RIP_PER_CP           = 4,
     PW_RIP_BASE          = 2,    -- backup Rip duration from Primal Wrath
@@ -43,7 +43,7 @@ local CFG = {
     RAKE_DURATION        = 15,   -- backup timers
     MF_DURATION          = 18,
     TF_SNAPSHOT          = 1.15, -- snapshot strength with Tiger's Fury
-    STEALTH_SNAPSHOT     = 1.6,  -- Rake from stealth / Sudden Ambush
+    STEALTH_SNAPSHOT     = 1.6,  -- Rake from stealth (Prowl). Sudden Ambush no longer snapshots Rake
     SUGGEST_CAT_FORM     = true, -- suggest Cat Form when you're not in it
     RANGE_SPELL          = "Skull Bash", -- enemies must be in range of this spell to count (13 yd)
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
@@ -73,6 +73,12 @@ local FALLBACK_ID = {
     FerociousBite = 22568, Rip = 1079, TigersFury = 5217, Berserk = 106951, Convoke = 391528, Rake = 1822,
     Moonfire = 155625, Shred = 5221, PrimalWrath = 285381, FeralFrenzy = 274837, FranticFrenzy = 1243807,
     Swipe = 213764, CatForm = 768,
+}
+-- talents that change the priority (from your guide)
+local TALENT = {
+    Ravage = 441583, KillingStrikes = 441824, ClawRampage = 441835,      -- Druid of the Claw
+    AshamanesGuidance = 391548, DoubleClawedRake = 391700,
+    MercilessClaws = 231063, WildSlashes = 390864,
 }
 local LUNAR_INSPIRATION = 155580   -- talent that lets Moonfire be cast in Cat Form
 local AURAS = {
@@ -271,7 +277,7 @@ end
 -- current snapshot strength for a new Rake / Moonfire
 local function snapNow(now, forRake)
     local m = tfActive(now) and CFG.TF_SNAPSHOT or 1
-    if forRake and (bool(safe(IsStealthed)) == true or buff("SuddenAmbush")) then m = m * CFG.STEALTH_SNAPSHOT end
+    if forRake and bool(safe(IsStealthed)) == true then m = m * CFG.STEALTH_SNAPSHOT end
     return m
 end
 
@@ -699,7 +705,9 @@ MaxDps.FeralDebug = function()
         s1(dbg.rip), s1(dbg.rake), dbg.rakeSnap or 1, dbg.rakeNow or 1, s1(dbg.mf), dbg.mfSnap or 1, dbg.mfNow or 1, tostring(dbg.dotSrc)))
     out(string.format("buffs: tigersFury=%s berserk=%s apex=%s clearcasting=%s  tigersFury in %ss  frenzy in %ss  lunarInspiration=%s",
         tostring(dbg.tf), tostring(dbg.bers), tostring(dbg.apex), tostring(dbg.cc), s1(dbg.tfIn), s1(dbg.ffIn), tostring(dbg.li)))
-    out("ravage (Ferocious Bite turned into Ravage)=" .. tostring(dbg.ravage))
+    out("ravage (Ferocious Bite turned into Ravage)=" .. tostring(dbg.ravage) .. "  suddenAmbush=" .. tostring(dbg.sa))
+    out(string.format("talents: druidOfTheClaw=%s  ashamanesGuidance=%s  AoE Rake up to %s targets",
+        tostring(dbg.dotc), tostring(dbg.ashamane), dbg.rakeMax and (dbg.rakeMax >= 99 and "any number of" or tostring(dbg.rakeMax)) or "?"))
     out("clearcasting from: " .. tostring(buffSrc.Clearcasting))
     local tracked = viewerTrackedNames()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
@@ -890,64 +898,89 @@ function Druid:Feral()
     local ffIn = have(FF) and cd(FF) or nil
 
     local rakeNow, mfNow = snapNow(now, true), snapNow(now, false)
-    local function rakeNeeded()
-        if rakeLeft <= CFG.RAKE_PANDEMIC + shift then return true end            -- missing / pandemic
-        if rakeNow > rakeSnap + 0.01 then return true end                        -- stronger snapshot
-        return rakeLeft <= CFG.DOT_LOW + shift and not tfReady
+    local saUp = buff("SuddenAmbush")
+    local stealthed = bool(safe(IsStealthed)) == true
+    -- talents (your guide's Rake target limit and Convoke rules)
+    local dotc = known(TALENT.Ravage) or known(TALENT.KillingStrikes) or known(TALENT.ClawRampage)
+    local ashamane = known(TALENT.AshamanesGuidance)
+    local rakeMax = CFG.RAKE_MAX_TARGETS
+    if not rakeMax then
+        local mc, ws = known(TALENT.MercilessClaws), known(TALENT.WildSlashes)
+        if known(TALENT.DoubleClawedRake) or not dotc then rakeMax = 99    -- Wildstalker / Double-Clawed Rake: always
+        elseif mc and ws then rakeMax = 5
+        elseif ws then rakeMax = 8
+        else rakeMax = 99 end
+    end
+
+    -- Rake / Moonfire: missing or pandemic, or (single target) a stronger snapshot
+    local function rakeNeeded(allowClip)
+        if rakeLeft <= CFG.RAKE_PANDEMIC + shift then return true end
+        return allowClip and rakeNow > rakeSnap + 0.01
     end
     local function mfNeeded()
         if mfLeft <= CFG.MF_PANDEMIC + shift then return true end
-        if mfNow > mfSnap + 0.01 then return true end
-        return mfLeft <= CFG.DOT_LOW + shift and not tfReady
+        return mfNow > mfSnap + 0.01
     end
-    local function syncedCooldowns()   -- Berserk and Convoke only inside Tiger's Fury
-        if not tfUp then return nil end
-        if ready("Berserk") then return "Berserk" end
-        if ready("Convoke") then return "Convoke" end
+    local notFull = cp == nil or cp < CFG.FINISH_CP
+    -- Convoke: Rip outlasts the channel, Tiger's Fury up, Berserk up (TF only with Ashamane's Guidance)
+    local function convokeOK()
+        if not ready("Convoke") then return false end
+        if ripLeft <= CFG.CONVOKE_LENGTH + shift then return false end
+        if not tfUp then return false end
+        if not berserkUp and not ashamane then return false end
+        return true
+    end
+    -- highest priority: cooldowns
+    local function cooldowns(aoeMode)
+        if tfReady then
+            if aoeMode then
+                -- AoE: never before the pull (Killing Strikes); may wait up to TF_DELAY_FOR_FF so
+                -- Frantic Frenzy lands inside it
+                local late = ffIn and ffIn < 999 and (ffIn - CFG.TF_DURATION)
+                local hold = late and late > 0 and late <= CFG.TF_DELAY_FOR_FF
+                if inCombat and not hold then return "TigersFury" end
+            else
+                return "TigersFury"
+            end
+        end
+        if tfUp and ready("Berserk") then return "Berserk" end         -- held until synced with Tiger's Fury
+        if ready(FF) and notFull then
+            -- AoE: sync with Tiger's Fury, but never hold more than FF_HOLD_FOR_TF seconds
+            local holdFF = aoeMode and not tfUp and tfIn ~= nil and tfIn <= CFG.FF_HOLD_FOR_TF
+            if not holdFF then return FF end
+        end
+        if notFull and convokeOK() then return "Convoke" end
     end
 
     local function singleTarget()
-        if apex and ready("FerociousBite") then return "FerociousBite" end                         -- 1
-        if finisher and ripPandemic and ready("Rip") then                                          -- 2
-            local tfLate = tfIn == nil or tfIn >= 999 or tfIn > ripLeft
-            if tfUp or (not tfReady and tfLate) then return "Rip" end
+        -- if you're in Prowl: Tiger's Fury, then Rake from stealth (the stronger opener Rake)
+        if stealthed then
+            if tfReady then return "TigersFury" end
+            if rakeNeeded(true) and ready("Rake") then return "Rake" end
         end
-        -- Ravage up: Bite at full combo points as soon as it's affordable (no 50 energy wait)
-        if ravage and finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end   -- 2b
-        if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end  -- 3
-        local s = syncedCooldowns(); if s then return s end                                        -- 4
-        if tfIn and tfIn > shift and tfIn <= CFG.TF_SOON + shift and energy and energyMax          -- 5
-            and energyMax > 0 and energy / energyMax * 100 > CFG.ENERGY_DUMP_PCT then
-            if finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end
-            if not finisher and ready("Shred") then return "Shred" end
-        end
-        if tfReady then return "TigersFury" end                                                    -- 6
-        -- Feral Frenzy (or Frantic Frenzy): gives 5 combo points, so only at FF_MAX_CP or fewer
-        if ready(FF) and (cp == nil or cp <= CFG.FF_MAX_CP) then return FF end                      -- 6b
-        if rakeNeeded() and ready("Rake") then return "Rake" end                                   -- 7
-        if mfNeeded() and ready("Moonfire") then return "Moonfire" end                             -- 8
+        local c = cooldowns(false); if c then return c end                                          -- cooldowns
+        if apex and ready("FerociousBite") then return "FerociousBite" end                         -- Apex Bite
+        if finisher and ripPandemic and ready("Rip") then return "Rip" end                         -- Rip missing / pandemic
+        if ravage and finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Ravage
+        if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite 5 CP + 50 energy
         -- builders only below full combo points (at full: pool for the finisher instead)
-        if not finisher and ready("Shred") then return "Shred" end                                 -- 9
+        if notFull and saUp and ready("Shred") then return "Shred" end                             -- Sudden Ambush: Shred
+        if notFull and rakeNeeded(true) and ready("Rake") then return "Rake" end                  -- Rake (clip if stronger)
+        if notFull and mfNeeded() and ready("Moonfire") then return "Moonfire" end                -- Moonfire (Lunar Inspiration)
+        if notFull and ready("Shred") then return "Shred" end                                     -- Shred
     end
     local function aoe()
-        if apex and ready("FerociousBite") then return "FerociousBite" end                         -- 1
-        if finisher and ripPandemic and ready("PrimalWrath") then return "PrimalWrath" end         -- 2
-        -- Ravage up: AoE Bite at full combo points, as soon as it's affordable (no 50 energy, no Rip check)
-        if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- 2b
-        if tfUp and ready("Berserk") then return "Berserk" end                                     -- 3
-        if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end  -- 4
-        local s = syncedCooldowns(); if s then return s end                                        -- 5
-        if tfReady then                                                                            -- 6
-            local late = ffIn and ffIn < 999 and (ffIn - CFG.TF_DURATION)
-            local hold = late and late > 0 and late <= CFG.TF_DELAY_FOR_FF
-            if not hold then return "TigersFury" end
-        end
-        if ready(FF) then return FF end                                                            -- 7
-        if not finisher and berserkUp and ready("Swipe") then return "Swipe" end                   -- 8
-        if not finisher and cc and ready("Swipe") then return "Swipe" end                          -- 9
-        if targets <= CFG.RAKE_MAX_TARGETS and rakeLeft <= CFG.RAKE_PANDEMIC + shift
-            and ready("Rake") then return "Rake" end                                               -- 10
-        if not finisher and ready("Swipe") then return "Swipe" end                                 -- 11
+        local c = cooldowns(true); if c then return c end                                           -- cooldowns
+        if apex and ready("FerociousBite") then return "FerociousBite" end                         -- Apex Bite
+        if finisher and ripLeft <= CFG.PW_REFRESH + shift and ready("PrimalWrath") then            -- Primal Wrath < 6.5s
+            return "PrimalWrath" end
+        if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- Ravage
+        if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite 5 CP + 50 energy
+        if notFull and dotc and berserkUp and ready("Swipe") then return "Swipe" end              -- Claw Rampage (DotC)
+        if notFull and cc and ready("Swipe") then return "Swipe" end                              -- Clearcasting
+        if notFull and saUp and ready("Swipe") then return "Swipe" end                            -- Sudden Ambush: never on Rake
+        if notFull and targets <= rakeMax and rakeNeeded(false) and ready("Rake") then return "Rake" end -- Rake, no clipping
+        if notFull and ready("Swipe") then return "Swipe" end                                     -- Swipe
     end
 
     local isBoss, bossSrc = bossFight()
@@ -1006,7 +1039,7 @@ function Druid:Feral()
         targets, list, spell, cp, energy, energyMax, inCat
     dbg.rip, dbg.rake, dbg.mf, dbg.dotSrc = ripLeft, rakeLeft, mfLeft, dotSrc
     dbg.rakeSnap, dbg.rakeNow, dbg.mfSnap, dbg.mfNow = rakeSnap, rakeNow, mfSnap, mfNow
-    dbg.ravage = ravage
+    dbg.ravage, dbg.dotc, dbg.ashamane, dbg.rakeMax, dbg.sa = ravage, dotc, ashamane, rakeMax, saUp
     dbg.tf, dbg.bers, dbg.apex, dbg.cc, dbg.tfIn, dbg.ffIn, dbg.li = tfUp, berserkUp, apex, cc, tfIn, ffIn, lunarInsp
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
