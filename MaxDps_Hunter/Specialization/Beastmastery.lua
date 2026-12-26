@@ -68,6 +68,8 @@ local AURAS = {
 -- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
 local managedNames = { ["Bestial Wrath"] = true }
 -- spells with a cooldown / charges: only suggested when the game says they're ready
+-- cooldowns that ignore the global cooldown: only suggested when ready right now
+local OFF_GCD = { BestialWrath = true }
 local COOLDOWNS = { BarbedShot = true, BestialWrath = true, KillCommand = true, WildThrash = true }
 -- spells that need the Focus now
 local FOCUS = { KillCommand = true, CobraShot = true }
@@ -740,7 +742,8 @@ function Hunter:BeastMastery()
         if COOLDOWNS[k] then
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
-            return r <= shift + 0.05
+            -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
+            return r <= (OFF_GCD[k] and 0.05 or shift + 0.05)
         end
         return true
     end

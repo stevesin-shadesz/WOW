@@ -80,6 +80,8 @@ local AURAS = {
 local managedNames = { ["Tiger's Fury"] = true, ["Berserk"] = true, ["Convoke the Spirits"] = true,
                        ["Incarnation: Avatar of Ashamane"] = true, ["Feral Frenzy"] = true, ["Frantic Frenzy"] = true }
 -- spells with a cooldown: only suggested when the game says they're ready
+-- cooldowns that ignore the global cooldown: only suggested when ready right now
+local OFF_GCD = { TigersFury = true, Berserk = true }
 local COOLDOWNS = { TigersFury = true, Berserk = true, Convoke = true, FeralFrenzy = true, FranticFrenzy = true }
 -- spells that need the energy now
 local ENERGY = { FerociousBite = true, Rip = true, Rake = true, Moonfire = true, Shred = true, PrimalWrath = true,
@@ -834,7 +836,8 @@ function Druid:Feral()
         if COOLDOWNS[k] then
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
-            return r <= shift + 0.05
+            -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
+            return r <= (OFF_GCD[k] and 0.05 or shift + 0.05)
         end
         return true
     end
