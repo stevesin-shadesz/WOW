@@ -281,6 +281,7 @@ local function snapNow(now, forRake)
     return m
 end
 
+local channelSeen = nil   -- when we first saw the current channel (end time can be hidden)
 -- downtime report: how long the icon was blank in a fight, and what it was waiting for
 local downtime = { last = nil, total = 0, blank = 0, why = {}, tfWait = 0 }
 local function downtimeReport()
@@ -875,21 +876,21 @@ function Druid:Feral()
 
     -- channeling (Convoke the Spirits): show the spell to press when the channel ends.
     -- The rotation looks ahead to the end of the channel (cooldowns ready by then count).
-    -- If the end time can't be read, keep showing Convoke as before.
+    -- If the game hides the end time, it's timed from when the channel started (Convoke: 4s).
     local channeling = false
     do
         local chOk, chName, _, _, _, chEnd = pcall(UnitChannelInfo, "player")
         if chOk and type(chName) ~= "nil" then
+            channeling = true
+            channelSeen = channelSeen or now
             local e = num(chEnd)
-            if e and e > 0 then
-                channeling = true
-                shift = math.max(shift, e / 1000 - now)
-                offShift = math.max(0, e / 1000 - now)
-            else
-                dbg.list, dbg.spell = "channeling - wait for it to finish", ids.Convoke
-                MaxDps.customRotationEabled = true
-                return (known(ids.Convoke) and ids.Convoke) or 0
-            end
+            local left
+            if e and e > 0 and e / 1000 > now then left = e / 1000 - now
+            else left = math.max(0, channelSeen + CFG.CONVOKE_LENGTH - now) end
+            shift = math.max(shift, left)
+            offShift = left
+        else
+            channelSeen = nil
         end
     end
 
