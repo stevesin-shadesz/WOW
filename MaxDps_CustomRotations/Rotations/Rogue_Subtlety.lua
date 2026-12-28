@@ -35,6 +35,17 @@ local CFG = {
                                  -- resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH     = true,  -- chat line when switching single target / AoE
+    OPENER              = true,  -- from Stealth (single target and AoE): your opener (below), then the normal rotation
+    OPENER_MAX_TIME     = 25,    -- opener gives up after this many seconds of combat
+}
+
+-- Opener (from Stealth, single target and AoE). Each step moves on when you cast it; a step whose spell
+-- isn't known or ready (e.g. Vanish on cooldown) is skipped. Shadow Blades and Shadow Dance are
+-- both in your burst macro, so pressing it completes both steps.
+-- Before the pull (20s+): Shadow Dance once for Supercharger - do this yourself.
+local OPENER_STEPS = {   -- step 7 (Shadow Blades) = your burst macro
+    "Shadowstrike", "Eviscerate", "Vanish", "Shadowstrike", "Goremaw's Bite", "Eviscerate",
+    "Shadow Blades", "Shadow Dance", "Shuriken Storm", "Secret Technique",
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -460,6 +471,31 @@ end
 local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
 local inEncounter = false  -- true from ENCOUNTER_START to ENCOUNTER_END: boss mode stays on for the whole encounter
+-- opener progress
+local opener = { armed = false, step = 1, startedAt = nil }
+local function openerMatch(stepName, castName)
+    if stepName == castName then return true end
+    return stepName == "Eviscerate" and castName == "Coup de Grace"
+end
+local openerWatch = CreateFrame("Frame")
+openerWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+openerWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
+openerWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+openerWatch:SetScript("OnEvent", function(_, event, _, _, sid)
+    if event == "PLAYER_REGEN_DISABLED" then opener.startedAt = GetTime() return end
+    if event == "PLAYER_REGEN_ENABLED" then opener.armed, opener.step, opener.startedAt = false, 1, nil return end
+    if not opener.armed then return end
+    local name = str(safe(C_Spell.GetSpellName, num(sid)))
+    if not name then return end
+    for i = opener.step, #OPENER_STEPS do
+        if openerMatch(OPENER_STEPS[i], name) then
+            -- Shadow Dance cast before Shadow Blades (burst macro order): Blades still counts
+            opener.step = i + 1
+            return
+        end
+    end
+end)
+
 local combatWatch = CreateFrame("Frame")
 combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
 combatWatch:RegisterEvent("ENCOUNTER_START")
@@ -559,7 +595,7 @@ MaxDps.SubDebug = function()
         tostring(dbg.targets), tostring(dbg.aoe), tostring(dbg.cp), tostring(dbg.dance), tostring(dbg.blades),
         tostring(dbg.stealth), tostring(dbg.spell and ((str(C_Spell.GetSpellName(dbg.spell)) or "?") .. " #" .. dbg.spell) or dbg.spell),
         tostring(dbg.src)))
-    out("Coup de Grace active (Eviscerate turned into it)=" .. tostring(dbg.coup))
+    out("Coup de Grace active (Eviscerate turned into it)=" .. tostring(dbg.coup) .. "  opener step: " .. tostring(dbg.opener))
     out("burst macro buttons found: " .. tostring(burstButtons))
     out(string.format("Shadow Dance id=%s ready=%s (nil = game hides it) buttons=%s cooldownGlowsEnabled=%s",
         tostring(dbg.danceID), tostring(dbg.danceReady), tostring(dbg.danceOnBar), tostring(dbg.glowsOn)))
@@ -825,7 +861,10 @@ function Rogue:Subtlety()
     -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
     -- in combat only: out of combat the burst macro would fire Shadow Dance (and Blades) before the pull
     local fighting = InCombatLockdown()
-    strictGlow(danceID, fighting and not inDance, danceReady)   -- on cooldown, just not while already dancing
+    -- during the opener, hold the Shadow Dance / burst macro glow until its Shadow Blades step
+    local burstStep = 7
+    local openerHold = CFG.OPENER and opener.armed and opener.step < burstStep
+    strictGlow(danceID, fighting and not inDance and not openerHold, danceReady)   -- on cooldown, just not while already dancing
     strictGlow(bladesID, fighting and inDance, bladesReady)
     dbg.bladesID, dbg.bladesReady = bladesID, bladesReady
     cdGlow(stID, inDance and (cp == nil or enough))
@@ -924,8 +963,60 @@ function Rogue:Subtlety()
     dbg.coup = coupActive()
 
     local spell
+    -- your single-target opener: armed while you're in Stealth out of combat
+    if not fighting then
+        if stealthNoDance and CFG.OPENER then
+            if not opener.armed then opener.armed, opener.step = true, 1 end
+        else
+            opener.armed, opener.step = false, 1
+        end
+    end
+    local function openerSpell()
+        if not opener.armed then return nil end   -- same opener for single target and AoE
+        if fighting and opener.startedAt and GetTime() - opener.startedAt > CFG.OPENER_MAX_TIME then
+            opener.armed = false
+            return nil
+        end
+        while opener.step <= #OPENER_STEPS do
+            local n = OPENER_STEPS[opener.step]
+            local id
+            if n == "Eviscerate" then
+                id = pick("Coup de Grace", "Eviscerate")
+                if id and (cp or 0) < 1 then id = "wait" end                   -- needs a combo point
+            elseif n == "Shadowstrike" then
+                id = stealthed and pick("Shadowstrike") or nil
+            elseif n == "Shuriken Storm" then
+                id = pick("Shuriken Storm")
+            else
+                local sid = idFor(n, nil)
+                if sid and known(sid) then
+                    local r = readyNow(sid, n == "Vanish" or n == "Shadow Dance" or n == "Shadow Blades")
+                    if r ~= false then id = sid end
+                    if n == "Shadow Dance" and inDance then id = nil end
+                    if n == "Shadow Blades" and bladesUp then id = nil end
+                    if not fighting and (n == "Shadow Dance" or n == "Shadow Blades") then id = "wait" end
+                end
+            end
+            if id == "wait" then return nil, true end
+            if id then return id end
+            opener.step = opener.step + 1                                       -- not known / not ready: skip
+        end
+        opener.armed = false
+        return nil
+    end
+    local oSpell, oWait = openerSpell()
+    dbg.opener = opener.armed and (opener.step .. "/" .. #OPENER_STEPS .. " " .. tostring(OPENER_STEPS[opener.step])) or "off"
+    local stealthOpener = (not aoe or CFG.OPENER) and stealthNoDance and pick("Shadowstrike")
+    if oSpell then
+        spell = oSpell
+    elseif oWait then
+        dbg.spell, dbg.src = nil, "opener: waiting"
+        return 0
+    -- single target from stealth (Stealth / Vanish, not Shadow Dance): open with Shadowstrike
+    elseif stealthOpener then
+        spell = stealthOpener
     -- Shadow Dance on cooldown: main icon too, when the game says it's ready (off the GCD, so it goes first)
-    if fighting and not inDance and danceReady == true and known(danceID) then
+    elseif fighting and not inDance and danceReady == true and known(danceID) then
         spell = danceID
     -- Goremaw's Bite on cooldown (your top priority builder)
     elseif gbReady == true and known(gb) and usableIgnoringEnergy(gb) then
