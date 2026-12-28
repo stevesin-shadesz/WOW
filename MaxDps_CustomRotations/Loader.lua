@@ -172,6 +172,13 @@ local HIDE_ON_HEALERS = true
 local SHOW_OUT_OF_COMBAT = true      -- keep MaxDps running out of combat (see your openers)
 local ONLY_ATTACKABLE_TARGET = true  -- out of combat: show the spell queue only with an attackable, living target
                                      -- (in combat it stays up between targets, e.g. right after a kill)
+local combatLeftAt = 0     -- Vanish briefly drops you out of combat: 6s grace before hiding
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function() combatLeftAt = GetTime() end)
+end
+local function inCombatGrace() return InCombatLockdown() or (GetTime() - combatLeftAt) < 6 end
 local function attackableTarget()
     local ok, res = pcall(function()
         return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDeadOrGhost("target")
@@ -206,7 +213,7 @@ local function hookHealers()
     local origInvoke = MaxDps.InvokeNextSpell
     if ONLY_ATTACKABLE_TARGET and type(origInvoke) == "function" then
         MaxDps.InvokeNextSpell = function(self, ...)
-            if not InCombatLockdown() and not attackableTarget() then
+            if not inCombatGrace() and not attackableTarget() then
                 if self.Spell ~= nil and type(self.GlowClear) == "function" then pcall(self.GlowClear, self) end
                 self.Spell = nil
                 if _G.MaxDpsSpellFrame then _G.MaxDpsSpellFrame:Hide() end

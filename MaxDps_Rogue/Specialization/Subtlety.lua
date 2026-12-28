@@ -468,6 +468,17 @@ end
 local lastAoe   -- last mode printed in chat; cleared when combat ends so every fight prints its mode
 local encName, encID   -- the boss encounter in progress (from the game's ENCOUNTER_START)
 local inEncounter = false  -- true from ENCOUNTER_START to ENCOUNTER_END: boss mode stays on for the whole encounter
+-- Vanish briefly drops you out of combat: treat the next COMBAT_GRACE seconds as still in combat
+local COMBAT_GRACE = 6
+local combatLeftAt = 0
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function() combatLeftAt = GetTime() end)
+end
+local function inCombatGrace()
+    return InCombatLockdown() or (GetTime() - combatLeftAt) < COMBAT_GRACE
+end
 -- opener progress
 local opener = { armed = false, step = 1, startedAt = nil }
 local function openerMatch(stepName, castName)
@@ -479,8 +490,9 @@ openerWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 openerWatch:RegisterEvent("PLAYER_REGEN_DISABLED")
 openerWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
 openerWatch:SetScript("OnEvent", function(_, event, _, _, sid)
-    if event == "PLAYER_REGEN_DISABLED" then opener.startedAt = GetTime() return end
-    if event == "PLAYER_REGEN_ENABLED" then opener.armed, opener.step, opener.startedAt = false, 1, nil return end
+    -- combat start: the opener timer starts (a Vanish mid-opener doesn't restart it)
+    if event == "PLAYER_REGEN_DISABLED" then opener.startedAt = opener.startedAt or GetTime() return end
+    if event == "PLAYER_REGEN_ENABLED" then return end   -- reset happens after the grace period (Vanish)
     if not opener.armed then return end
     local name = str(safe(C_Spell.GetSpellName, num(sid)))
     if not name then return end
@@ -857,7 +869,7 @@ function Rogue:Subtlety()
     cdGlow(gb, true)
     -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
     -- in combat only: out of combat the burst macro would fire Shadow Dance (and Blades) before the pull
-    local fighting = InCombatLockdown()
+    local fighting = inCombatGrace()
     -- during the opener, hold the Shadow Dance / burst macro glow until its Shadow Blades step
     local burstStep = 7
     local openerHold = CFG.OPENER and opener.armed and opener.step < burstStep
@@ -962,6 +974,7 @@ function Rogue:Subtlety()
     local spell
     -- your single-target opener: armed while you're in Stealth out of combat
     if not fighting then
+        opener.startedAt = nil
         if stealthNoDance and CFG.OPENER then
             if not opener.armed then opener.armed, opener.step = true, 1 end
         else

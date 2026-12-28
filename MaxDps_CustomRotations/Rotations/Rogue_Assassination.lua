@@ -636,6 +636,17 @@ local lastCP = 0
 local ctCasts, ctLastAt, ctTargets = 0, 0, 0
 local impGarroteActive = false     -- set each update (stealthed or Improved Garrote buff)
 
+-- Vanish briefly drops you out of combat: treat the next COMBAT_GRACE seconds as still in combat
+local COMBAT_GRACE = 6
+local combatLeftAt = 0
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function() combatLeftAt = GetTime() end)
+end
+local function inCombatGrace()
+    return InCombatLockdown() or (GetTime() - combatLeftAt) < COMBAT_GRACE
+end
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -759,7 +770,7 @@ function Rogue:Assassination()
     standardGlows(self)
 
     local now = GetTime()
-    local inCombat = InCombatLockdown()
+    local inCombat = inCombatGrace()
 
     -- end of the current GCD: a cooldown that is up by then counts as ready (spell queue)
     local shiftEnd = now
