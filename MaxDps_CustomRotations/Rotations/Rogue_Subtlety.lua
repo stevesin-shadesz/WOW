@@ -563,6 +563,7 @@ MaxDps.SubDebug = function()
     out("burst macro buttons found: " .. tostring(burstButtons))
     out(string.format("Shadow Dance id=%s ready=%s (nil = game hides it) buttons=%s cooldownGlowsEnabled=%s",
         tostring(dbg.danceID), tostring(dbg.danceReady), tostring(dbg.danceOnBar), tostring(dbg.glowsOn)))
+    out(string.format("Shadow Blades id=%s ready=%s (nil = game hides it)", tostring(dbg.bladesID), tostring(dbg.bladesReady)))
     out(string.format("Goremaw's Bite id=%s ready=%s", tostring(dbg.gbID), tostring(dbg.gbReady)))
     out(string.format("Secret Technique id=%s ready=%s (shown in Shadow Dance at %d+ combo points; inDance=%s cp=%s)",
         tostring(dbg.stID), tostring(dbg.stReady), CFG.FINISH_CP, tostring(dbg.dance), tostring(dbg.cp)))
@@ -748,6 +749,45 @@ local function readyNow(id, offGcd)
     return nil
 end
 
+-- strict glow for Shadow Dance / Shadow Blades (and the burst macro linked to them): lights only
+-- once the cooldown is at zero. ready: true / false from readyNow; nil = the game hides the time,
+-- then the cooldown itself decides through a step curve (fully visible at 0, invisible before)
+local stepCurve, glowColor
+local strictOn = {}
+local function strictGlow(id, condition, ready)
+    if not id or not known(id) then return end
+    if not condition or ready == false then
+        if strictOn[id] then MaxDps:ClearGlowIndependent(id, id) strictOn[id] = nil end
+        MaxDps.Flags[id] = false
+        return
+    end
+    if not (MaxDps.db and MaxDps.db.global and MaxDps.db.global.enableCooldowns) then return end
+    local alpha = 1
+    if ready == nil then
+        alpha = 0
+        local ok = pcall(function()
+            if not stepCurve then
+                stepCurve = C_CurveUtil.CreateColorCurve()
+                stepCurve:SetType(Enum.LuaCurveType.Step)
+                stepCurve:AddPoint(0, CreateColor(0, 1, 0, 1))
+                stepCurve:AddPoint(0.05, CreateColor(0, 1, 0, 0))
+            end
+            local d = C_Spell.GetSpellCooldownDuration(id)
+            if d then
+                local _, _, _, a = d:EvaluateRemainingDuration(stepCurve):GetRGBA()
+                alpha = a
+            else
+                alpha = 1
+            end
+        end)
+        if not ok then alpha = 0 end
+    end
+    glowColor = glowColor or CreateColor(0, 1, 0, 1)
+    MaxDps.Flags[id] = true
+    strictOn[id] = true
+    MaxDps:GlowIndependent(id, id, nil, glowColor, alpha, "defensive")
+end
+
 local function cdGlow(id, condition)
     if not known(id) then return end
     MaxDps:GlowCooldownMidnight(id, condition and true or false)
@@ -783,8 +823,9 @@ function Rogue:Subtlety()
     local bladesReady = readyNow(bladesID, true)
     cdGlow(gb, true)
     -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
-    cdGlow(danceID, not inDance and danceReady ~= false)   -- on cooldown, just not while already dancing
-    cdGlow(bladesID, inDance and bladesReady ~= false)
+    strictGlow(danceID, not inDance, danceReady)   -- on cooldown, just not while already dancing
+    strictGlow(bladesID, inDance, bladesReady)
+    dbg.bladesID, dbg.bladesReady = bladesID, bladesReady
     cdGlow(stID, inDance and (cp == nil or enough))
     local gbReady = readyNow(gb)
     local stReady = readyNow(stID)
