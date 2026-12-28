@@ -13,7 +13,7 @@ end
 
 -- spec number -> rotation function name, for the specs this addon replaces
 local SPEC_FN = {
-    Rogue   = { [3] = "Subtlety" },
+    Rogue   = { [1] = "Assassination", [3] = "Subtlety" },
     Shaman  = { [1] = "Elemental" },
     Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
     Paladin = { [3] = "Retribution" },

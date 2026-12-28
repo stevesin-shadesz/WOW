@@ -4,6 +4,7 @@
 Copy over the files of the same name in `World of Warcraft\_retail_\Interface\AddOns\`, then `/reload`.
 Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman / MaxDps_Hunter / MaxDps_Paladin / MaxDps_Druid updates.
 
+- `MaxDps_Rogue/Specialization/Assassination.lua` - Assassination Rogue (Fatebound). Commands: `/run MaxDps.AssaDebug()`, `AssaTargets(n)`, `AssaBoss(true|false|nil)`, `AssaDummyMode()`
 - `MaxDps_Rogue/Specialization/Subtlety.lua` - Subtlety Rogue. Commands: `/run MaxDps.SubDebug()`, `SubTargets(n)`, `SubBoss(true|false|nil)`, `SubDummyMode()`, `SubEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Shaman/Specialization/Elemental.lua` - Elemental Shaman. Commands: `/run MaxDps.EleDebug()`, `EleTargets(n)`, `EleBoss(true|false|nil)`, `EleDummyMode()`, `EleEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `MaxDps_Hunter/Specialization/Marksmanship.lua` - Marksmanship Hunter (Sentinel). Commands: `/run MaxDps.MMDebug()`, `MMTargets(n)`, `MMMode("st"|"cleave"|"trick"|nil)`, `MMDummyMode()`
@@ -37,7 +38,7 @@ All modified rotations in a single addon folder. The stock `MaxDps_<Class>` addo
 1. Copy the `MaxDps_CustomRotations` folder into `Interface\AddOns\`.
 2. `/reload` (make sure "MaxDps Custom Rotations" is enabled in the AddOns list).
 
-When MaxDps loads a class module, the rotations for that class are installed from this folder in place of the stock ones. Chat confirms it ("MaxDps Custom Rotations installed Rogue Subtlety" / "active: custom Rogue Subtlety rotation"), and `/run MaxDps.CustomStatus()` shows at any time whether the custom rotation for your current spec is running. Specs covered: Subtlety Rogue, Elemental Shaman, Marksmanship and Beast Mastery Hunter, Retribution Paladin, Guardian and Feral Druid. All macros and `/run MaxDps.<Spec>...` commands work the same.
+When MaxDps loads a class module, the rotations for that class are installed from this folder in place of the stock ones. Chat confirms it ("MaxDps Custom Rotations installed Rogue Subtlety" / "active: custom Rogue Subtlety rotation"), and `/run MaxDps.CustomStatus()` shows at any time whether the custom rotation for your current spec is running. Specs covered: Assassination and Subtlety Rogue, Elemental Shaman, Marksmanship and Beast Mastery Hunter, Retribution Paladin, Guardian and Feral Druid. All macros and `/run MaxDps.<Spec>...` commands work the same.
 
 The folder is generated from the files under `MaxDps_<Class>/Specialization/` by `python3 tools/build_custom_addon.py`; edit those, then rebuild. (Copying the single files into the class folders still works too.)
 

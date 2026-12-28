@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "MaxDps_CustomRotations")
 SPECS = [  # (class, spec function, source file)
     ("Rogue", "Subtlety", "MaxDps_Rogue/Specialization/Subtlety.lua"),
+    ("Rogue", "Assassination", "MaxDps_Rogue/Specialization/Assassination.lua"),
     ("Shaman", "Elemental", "MaxDps_Shaman/Specialization/Elemental.lua"),
     ("Hunter", "Marksmanship", "MaxDps_Hunter/Specialization/Marksmanship.lua"),
     ("Hunter", "BeastMastery", "MaxDps_Hunter/Specialization/Beastmastery.lua"),
@@ -43,7 +44,7 @@ end
 
 -- spec number -> rotation function name, for the specs this addon replaces
 local SPEC_FN = {
-    Rogue   = { [3] = "Subtlety" },
+    Rogue   = { [1] = "Assassination", [3] = "Subtlety" },
     Shaman  = { [1] = "Elemental" },
     Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
     Paladin = { [3] = "Retribution" },
