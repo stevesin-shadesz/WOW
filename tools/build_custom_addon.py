@@ -69,6 +69,49 @@ local function say(msg)
     if frame then frame:AddMessage("|cff33ff99MaxDps Custom Rotations|r " .. msg) end
 end
 
+-- Only show a spell that is ready to use: usable now (resources, stealth, form...) and off cooldown,
+-- or coming off cooldown by the end of the current GCD (the game queues it). If the game hides the
+-- answer, the rotation's own choice is kept. Anything else: empty icon.
+local ONLY_READY_SPELLS = true
+local function isSecretV(v) return issecretvalue ~= nil and issecretvalue(v) or false end
+local function nb(v) if type(v) == "number" and not isSecretV(v) then return v end end
+local function bb(v) if type(v) == "boolean" and not isSecretV(v) then return v end end
+local function spellReady(spell)
+    local ok, u = pcall(C_Spell.IsSpellUsable, spell)
+    if ok and bb(u) == false then return false end
+    local okc, ch = pcall(C_Spell.GetSpellCharges, spell)
+    if okc and type(ch) == "table" then
+        local cur, mx = nb(ch.currentCharges), nb(ch.maxCharges)
+        if cur and mx and mx > 1 then return cur >= 1 end
+    end
+    local okd, c = pcall(C_Spell.GetSpellCooldown, spell)
+    if not okd or type(c) ~= "table" then return true end
+    local st, du = nb(c.startTime), nb(c.duration)
+    if st and du then
+        if st <= 0 or du <= 1.5 then return true end      -- off cooldown, or only the GCD
+        local now = GetTime()
+        local gEnd = now
+        local okg, g = pcall(C_Spell.GetSpellCooldown, 61304)
+        local gs, gd = okg and type(g) == "table" and nb(g.startTime), okg and type(g) == "table" and nb(g.duration)
+        if gs and gd and gs > 0 then gEnd = math.max(now, gs + gd) end
+        return st + du <= gEnd + 0.1
+    end
+    -- exact time hidden: the game may still say whether it's on cooldown
+    -- (only trusted when the game also says it isn't just the GCD, so the icon never blinks each GCD)
+    if bb(c.isOnGCD) == false and bb(c.isActive) == true then return false end
+    return true
+end
+local function readyOnly(fn)
+    return function(...)
+        local spell = fn(...)
+        if ONLY_READY_SPELLS and type(spell) == "number" and spell ~= 0 then
+            local ok, r = pcall(spellReady, spell)
+            if ok and r == false then return 0 end
+        end
+        return spell
+    end
+end
+
 -- run this folder's rotation files for a class against its loaded class module (once)
 local function apply(class)
     if applied[class] then return true end
@@ -79,6 +122,7 @@ local function apply(class)
     for _, e in ipairs(pending[class] or {}) do
         local ok, err = pcall(e.fn, "MaxDps_" .. class, t)
         if ok and type(t[class][e.spec]) == "function" then
+            t[class][e.spec] = readyOnly(t[class][e.spec])
             installed[class .. "." .. e.spec] = t[class][e.spec]
             names[#names + 1] = e.spec
         else
@@ -157,7 +201,8 @@ end)
 -- hidden; switching to a DPS or tank spec turns it back on.
 local HIDE_ON_HEALERS = true
 local SHOW_OUT_OF_COMBAT = true      -- keep MaxDps running out of combat (see your openers)
-local ONLY_ATTACKABLE_TARGET = true  -- show the spell queue only with an attackable, living target
+local ONLY_ATTACKABLE_TARGET = true  -- out of combat: show the spell queue only with an attackable, living target
+                                     -- (in combat it stays up between targets, e.g. right after a kill)
 local function attackableTarget()
     local ok, res = pcall(function()
         return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDeadOrGhost("target")
@@ -192,7 +237,7 @@ local function hookHealers()
     local origInvoke = MaxDps.InvokeNextSpell
     if ONLY_ATTACKABLE_TARGET and type(origInvoke) == "function" then
         MaxDps.InvokeNextSpell = function(self, ...)
-            if not attackableTarget() then
+            if not InCombatLockdown() and not attackableTarget() then
                 if self.Spell ~= nil and type(self.GlowClear) == "function" then pcall(self.GlowClear, self) end
                 self.Spell = nil
                 if _G.MaxDpsSpellFrame then _G.MaxDpsSpellFrame:Hide() end
