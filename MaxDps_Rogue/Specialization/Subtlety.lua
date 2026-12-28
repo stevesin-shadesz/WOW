@@ -991,6 +991,9 @@ function Rogue:Subtlety()
                     if r ~= false then id = sid end
                     if n == "Shadow Dance" and inDance then id = nil end
                     if n == "Shadow Blades" and bladesUp then id = nil end
+                    -- your burst macro (#showtooltip Shadow Dance) casts both: show its icon, Shadow Dance
+                    if n == "Shadow Blades" and id and burstButtons > 0 and not inDance
+                        and known(danceID) and readyNow(danceID, true) ~= false then id = danceID end
                     if not fighting and (n == "Shadow Dance" or n == "Shadow Blades") then id = "wait" end
                 end
             end
