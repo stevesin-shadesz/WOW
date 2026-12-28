@@ -23,6 +23,7 @@ if not MaxDps then return end
 local CFG = {
     FINISH_CP           = 6,     -- finishers at this many combo points or more
     AOE_TARGETS         = 2,     -- Black Powder / Shuriken Storm at this many targets or more
+    WAIT_FOR_ENERGY     = true,    -- empty icon until you can afford the spell (false: show it anyway)
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
     REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
     COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies (idle packs) when health is readable
@@ -917,6 +918,30 @@ function Rogue:Subtlety()
         -- nothing from the list is known / usable: main icon stays empty (never Blizzard's suggestion)
         dbg.spell, dbg.src = nil, "empty (no known spell)"
         return 0
+    end
+
+    -- not enough energy yet: empty icon while you pool (Shadow Dance is free)
+    if CFG.WAIT_FOR_ENERGY and spell ~= danceID then
+        local ok, u, noPower = pcall(C_Spell.IsSpellUsable, spell)
+        local ub, np = ok and bool(u), ok and bool(noPower)
+        local afford = true
+        if ub == false and np == true then
+            afford = false
+        elseif ub == nil then
+            -- the game hides it: compare your energy with the spell's cost when both are readable
+            local energy = num(UnitPower("player", Enum.PowerType.Energy))
+            local costs = safe(C_Spell.GetSpellPowerCost, spell)
+            if energy and type(costs) == "table" then
+                for _, c in ipairs(costs) do
+                    local t, amt = num(c.type), num(c.cost)
+                    if amt and (t == nil or t == Enum.PowerType.Energy) and energy < amt then afford = false end
+                end
+            end
+        end
+        if not afford then
+            dbg.spell, dbg.src = nil, "empty (pooling energy for " .. (str(safe(C_Spell.GetSpellName, spell)) or "?") .. ")"
+            return 0
+        end
     end
 
     MaxDps.customRotationEabled = true   -- tells MaxDps to show this instead of Blizzard's suggestion
