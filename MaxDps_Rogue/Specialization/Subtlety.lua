@@ -820,8 +820,10 @@ function Rogue:Subtlety()
     local bladesReady = readyNow(bladesID, true)
     cdGlow(gb, true)
     -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
-    strictGlow(danceID, not inDance, danceReady)   -- on cooldown, just not while already dancing
-    strictGlow(bladesID, inDance, bladesReady)
+    -- in combat only: out of combat the burst macro would fire Shadow Dance (and Blades) before the pull
+    local fighting = InCombatLockdown()
+    strictGlow(danceID, fighting and not inDance, danceReady)   -- on cooldown, just not while already dancing
+    strictGlow(bladesID, fighting and inDance, bladesReady)
     dbg.bladesID, dbg.bladesReady = bladesID, bladesReady
     cdGlow(stID, inDance and (cp == nil or enough))
     local gbReady = readyNow(gb)
@@ -920,7 +922,7 @@ function Rogue:Subtlety()
 
     local spell
     -- Shadow Dance on cooldown: main icon too, when the game says it's ready (off the GCD, so it goes first)
-    if not inDance and danceReady == true and known(danceID) then
+    if fighting and not inDance and danceReady == true and known(danceID) then
         spell = danceID
     -- Goremaw's Bite on cooldown (your top priority builder)
     elseif gbReady == true and known(gb) and usableIgnoringEnergy(gb) then
