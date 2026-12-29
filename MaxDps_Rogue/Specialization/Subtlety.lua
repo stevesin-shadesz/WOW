@@ -479,6 +479,12 @@ end
 local function inCombatGrace()
     return InCombatLockdown() or (GetTime() - combatLeftAt) < COMBAT_GRACE
 end
+-- alone inside a raid instance (soloing old raids): no Vanish (it would drop combat and reset bosses)
+local function soloRaid()
+    local ok, inInst, kind = pcall(IsInInstance)
+    if not ok or not inInst or kind ~= "raid" then return false end
+    return not IsInGroup()
+end
 -- opener progress
 local opener = { armed = false, step = 1, startedAt = nil }
 local function openerMatch(stepName, castName)
@@ -999,6 +1005,7 @@ function Rogue:Subtlety()
                 id = pick("Shuriken Storm")
             else
                 local sid = idFor(n, nil)
+                if n == "Vanish" and soloRaid() then sid = nil end   -- soloing a raid: skip Vanish
                 if sid and known(sid) then
                     local r = readyNow(sid, n == "Vanish" or n == "Shadow Dance" or n == "Shadow Blades")
                     if r ~= false then id = sid end

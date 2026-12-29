@@ -647,6 +647,12 @@ end
 local function inCombatGrace()
     return InCombatLockdown() or (GetTime() - combatLeftAt) < COMBAT_GRACE
 end
+-- alone inside a raid instance (soloing old raids): no Vanish (it would drop combat and reset bosses)
+local function soloRaid()
+    local ok, inInst, kind = pcall(IsInInstance)
+    if not ok or not inInst or kind ~= "raid" then return false end
+    return not IsInGroup()
+end
 local castWatch = CreateFrame("Frame")
 castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 castWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -781,7 +787,11 @@ function Rogue:Assassination()
 
     local ids, cdRem, cdHow = {}, {}, {}
     for k in pairs(NAMES) do ids[k] = idOf(k) end
-    local function have(k) return known(ids[k]) end
+    local noVanish = soloRaid()
+    local function have(k)
+        if k == "Vanish" and noVanish then return false end
+        return known(ids[k])
+    end
 
     local energy = num(UnitPower("player", Enum.PowerType.Energy))
     local energyMax = num(UnitPowerMax("player", Enum.PowerType.Energy))
