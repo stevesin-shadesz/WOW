@@ -998,7 +998,10 @@ function Rogue:Subtlety()
             local id
             if n == "Eviscerate" then
                 id = pick("Coup de Grace", "Eviscerate")
-                if id and (cp or 0) < 1 then id = "wait" end                   -- needs a combo point
+                -- no combo point to spend (e.g. Goremaw's Bite unavailable): build one first
+                if id and (cp or 0) < 1 then
+                    id = aoe and pick("Shuriken Storm") or pick("Gloomblade", "Backstab") or "wait"
+                end
             elseif n == "Shadowstrike" then
                 id = stealthed and pick("Shadowstrike") or nil
             elseif n == "Shuriken Storm" then
