@@ -49,7 +49,7 @@ local CFG = {
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
-    SHOW_POOL_TARGET     = true,  -- pooling energy: true = show the ability you're pooling for, false = empty icon
+    SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon until it's ready, true = show the ability you're pooling for
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
 }
 
