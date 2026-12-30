@@ -49,7 +49,7 @@ local CFG = {
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
-    SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon, true = show the ability you're pooling for
+    SHOW_POOL_TARGET     = true,  -- pooling energy: true = show the ability you're pooling for, false = empty icon
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
 }
 
@@ -289,7 +289,7 @@ local function downtimeReport()
         table.sort(parts, function(a, b) return a[2] > b[2] end)
         local txt = {}
         for _, e in ipairs(parts) do txt[#txt + 1] = string.format("%s %.0fs", NAMES[e[1]] or e[1], e[2]) end
-        out(string.format("fight %.0fs: icon blank %.0f%% (%.0fs)%s. Tiger's Fury shown but not pressed: %.1fs",
+        out(string.format("fight %.0fs: waiting for energy %.0f%% (%.0fs)%s. Tiger's Fury shown but not pressed: %.1fs",
             d.total, d.blank / d.total * 100, d.blank,
             #txt > 0 and (" - waiting for energy for: " .. table.concat(txt, ", ")) or "", d.tfWait))
     end
@@ -799,6 +799,7 @@ end
 ---------------------------------------------------------------------------
 function Druid:Feral()
     MaxDps.customRotationEabled = true   -- always this rotation, never Blizzard's suggestion
+    MaxDps.CustomPooling = false         -- true: the icon shows the spell you're pooling energy for
     standardGlows(self)
 
     local now = GetTime()
@@ -1030,7 +1031,7 @@ function Druid:Feral()
     end
     -- nothing affordable right now: pooling energy. The icon stays empty (CFG.SHOW_POOL_TARGET = true
     -- shows the ability you're pooling for instead); FeralDebug names it either way.
-    local pooling, poolName = false, nil
+    local pooling, poolName, shownPool = false, nil, false
     if not key and list ~= "not in Cat Form" then
         poolPass = true
         local savedBite = biteEnergy
@@ -1041,7 +1042,7 @@ function Druid:Feral()
         poolFor = poolFor or (isAoe and have("Swipe") and "Swipe") or "Shred"
         poolName = poolFor
         list = list .. " (pooling energy for " .. (NAMES[poolFor] or poolFor) .. ")"
-        if CFG.SHOW_POOL_TARGET then key = poolFor else pooling = true end
+        if CFG.SHOW_POOL_TARGET then key = poolFor shownPool = true else pooling = true end
     end
     if not pooling then key = key or (isAoe and have("Swipe") and "Swipe") or "Shred" end
 
@@ -1051,7 +1052,7 @@ function Druid:Feral()
         if d.last then
             local step = math.min(now - d.last, 0.5)
             d.total = d.total + step
-            if pooling then
+            if pooling or shownPool then
                 d.blank = d.blank + step
                 if poolName then d.why[poolName] = (d.why[poolName] or 0) + step end
             end
@@ -1089,5 +1090,6 @@ function Druid:Feral()
     dbg.tf, dbg.bers, dbg.apex, dbg.cc, dbg.tfIn, dbg.ffIn, dbg.li = tfUp, berserkUp, apex, cc, tfIn, ffIn, lunarInsp
 
     MaxDps.customRotationEabled = true   -- show this instead of Blizzard's suggestion
+    MaxDps.CustomPooling = shownPool     -- lets the addon's ready check show it while energy comes in
     return spell or 0
 end

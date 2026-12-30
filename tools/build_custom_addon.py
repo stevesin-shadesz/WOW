@@ -77,8 +77,12 @@ local function isSecretV(v) return issecretvalue ~= nil and issecretvalue(v) or 
 local function nb(v) if type(v) == "number" and not isSecretV(v) then return v end end
 local function bb(v) if type(v) == "boolean" and not isSecretV(v) then return v end end
 local function spellReady(spell)
-    local ok, u = pcall(C_Spell.IsSpellUsable, spell)
-    if ok and bb(u) == false then return false end
+    local ok, u, noPower = pcall(C_Spell.IsSpellUsable, spell)
+    if ok and bb(u) == false then
+        -- only short on energy, and the rotation says it's the spell you're pooling for: still shown
+        local pooling = _G.MaxDps and _G.MaxDps.CustomPooling
+        if not (pooling and bb(noPower) == true) then return false end
+    end
     local okc, ch = pcall(C_Spell.GetSpellCharges, spell)
     if okc and type(ch) == "table" then
         local cur, mx = nb(ch.currentCharges), nb(ch.maxCharges)
@@ -103,6 +107,7 @@ local function spellReady(spell)
 end
 local function readyOnly(fn)
     return function(...)
+        if _G.MaxDps then _G.MaxDps.CustomPooling = false end
         local spell = fn(...)
         if ONLY_READY_SPELLS and type(spell) == "number" and spell ~= 0 then
             local ok, r = pcall(spellReady, spell)
