@@ -980,9 +980,10 @@ function Rogue:Subtlety()
     local spell
     -- your single-target opener: armed while you're in Stealth out of combat
     if not fighting then
+        -- out of combat (past the Vanish grace): the next pull always starts the opener at step 1
         opener.startedAt = nil
         if stealthNoDance and CFG.OPENER then
-            if not opener.armed then opener.armed, opener.step = true, 1 end
+            opener.armed, opener.step = true, 1
         else
             opener.armed, opener.step = false, 1
         end
