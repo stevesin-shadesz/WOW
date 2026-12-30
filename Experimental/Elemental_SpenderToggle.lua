@@ -279,7 +279,7 @@ local function countTargets()
             local engaged = dummy or not (CFG.REQUIRE_IN_COMBAT and fighting == false and not isTarget)
             local hp, hpMax = num(UnitHealth(u)), num(UnitHealthMax(u))
             if hp and hp <= 0 then dead = true end
-            if CFG.COUNT_ONLY_DAMAGED and not dummy and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
+            if CFG.COUNT_ONLY_DAMAGED and not dummy and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax and fighting ~= true then
                 engaged = false
             end
             local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged

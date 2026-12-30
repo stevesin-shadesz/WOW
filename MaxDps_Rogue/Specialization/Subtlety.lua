@@ -23,7 +23,7 @@ local CFG = {
     WAIT_FOR_ENERGY     = true,    -- empty icon until you can afford the spell (false: show it anyway)
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
     REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
-    COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies (idle packs) when health is readable
+    COUNT_ONLY_DAMAGED  = true,  -- skip full-health enemies that aren't in combat (idle packs)
     COUNT_SMOOTH        = 0.5,     -- use the highest count seen in the last N seconds (stops flicker; 0 = off)
     FORCE_TARGETS       = nil,   -- a number forces the target count
     BOSS_RULES          = true,  -- boss fights: single target alone; with adds (2+ enemies) the AoE
@@ -264,7 +264,7 @@ local function rawCountTargets()
             local engaged = dummy or not (CFG.REQUIRE_IN_COMBAT and fighting == false and not isTarget)
             local hp, hpMax = num(UnitHealth(u)), num(UnitHealthMax(u))
             if hp and hp <= 0 then dead = true end
-            if CFG.COUNT_ONLY_DAMAGED and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax then
+            if CFG.COUNT_ONLY_DAMAGED and not isTarget and hp and hpMax and hpMax > 0 and hp >= hpMax and fighting ~= true then
                 engaged = false
             end
             local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
