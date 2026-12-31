@@ -24,7 +24,7 @@ local CFG = {
     FINISH_CP            = 5,    -- finishers (Rip, Ferocious Bite, Primal Wrath) at this many combo points
     BITE_MIN_ENERGY      = 50,   -- Ferocious Bite needs this much energy (Druid of the Claw rotation)
     BUILD                = "auto", -- "auto" (from your hero talents), "dotc" (Mythic+) or "wildstalker" (raid)
-    WS_AOE_OPENER_TIME   = 12,   -- Wildstalker AoE pull: build the first 5 CP with Rake before Tiger's Fury
+    AOE_OPENER_TIME      = 12,   -- AoE pull (both builds): build the first 5 CP with Rake before Tiger's Fury
     RIP_PANDEMIC         = 7.2,  -- "Rip in pandemic": this many seconds or less left
     RAKE_PANDEMIC        = 4.5,  -- "Rake in pandemic"
     MF_PANDEMIC          = 5.4,  -- "Moonfire in pandemic"
@@ -986,15 +986,21 @@ function Druid:Feral()
     end
     local notFull = cp == nil or cp < CFG.FINISH_CP
     -- Convoke: Rip outlasts the channel, Tiger's Fury up, Berserk up (TF only with Ashamane's Guidance)
-    local function convokeOK()
+    -- AoE opener (both guides): Rake to 5 CP first, then Tiger's Fury + Primal Wrath, Berserk, Frenzy
+    local aoeOpener = inCombat and fightStart and (now - fightStart) < CFG.AOE_OPENER_TIME
+        and not ripUp and not finisher
+    -- Convoke: single target with Berserk + Tiger's Fury; AoE with Tiger's Fury (guide)
+    local function convokeOK(aoeMode)
         if not ready("Convoke") then return false end
         if ripLeft <= CFG.CONVOKE_LENGTH + shift then return false end
         if not tfUp then return false end
+        if aoeMode then return true end
         if not berserkUp and not ashamane then return false end
         return true
     end
     -- highest priority: cooldowns
     local function cooldowns(aoeMode)
+        if aoeMode and aoeOpener then return nil end   -- opener: build 5 CP before cooldowns
         if tfReady then
             if aoeMode then
                 -- AoE: never before the pull (Killing Strikes); may wait up to TF_DELAY_FOR_FF so
@@ -1012,7 +1018,7 @@ function Druid:Feral()
             local holdFF = aoeMode and not tfUp and tfIn ~= nil and tfIn <= CFG.FF_HOLD_FOR_TF
             if not holdFF then return FF end
         end
-        if notFull and convokeOK() then return "Convoke" end
+        if notFull and convokeOK(aoeMode) then return "Convoke" end
     end
 
     local function singleTarget()
@@ -1035,6 +1041,7 @@ function Druid:Feral()
     local function aoe()
         local c = cooldowns(true); if c then return c end                                           -- cooldowns
         if apex and ready("FerociousBite") then return "FerociousBite" end                         -- Apex Bite
+        if finisher and tfReady and inCombat and not ripUp then return "TigersFury" end            -- opener: TF right before Primal Wrath
         if finisher and ripLeft <= CFG.PW_REFRESH + shift and ready("PrimalWrath") then            -- Primal Wrath < 6.5s
             return "PrimalWrath" end
         if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- Ravage
@@ -1067,8 +1074,7 @@ function Druid:Feral()
         return ripUp and (berserkUp or ashamane)
     end
     -- AoE opener: Rake to 5 CP first, then Tiger's Fury + Primal Wrath, Berserk, Frenzy, Bite, Convoke
-    local wsAoeOpener = inCombat and fightStart and (now - fightStart) < CFG.WS_AOE_OPENER_TIME
-        and not ripUp and not finisher
+    local wsAoeOpener = aoeOpener
     local function wsCooldowns(aoeMode)
         if aoeMode and wsAoeOpener then return nil end
         if tfReady and (inCombat or not aoeMode) then return "TigersFury" end     -- Tiger's Fury on cooldown
