@@ -93,6 +93,7 @@ local managedNames = { ["Tiger's Fury"] = true, ["Berserk"] = true, ["Convoke th
 -- spells with a cooldown: only suggested when the game says they're ready
 -- cooldowns that ignore the global cooldown: only suggested when ready right now
 local OFF_GCD = { TigersFury = true, Berserk = true }
+local TALENT_ONLY = { PrimalWrath = true, FeralFrenzy = true, FranticFrenzy = true, Convoke = true }
 local COOLDOWNS = { TigersFury = true, Berserk = true, Convoke = true, FeralFrenzy = true, FranticFrenzy = true }
 -- spells that need the energy now
 local ENERGY = { FerociousBite = true, Rip = true, Rake = true, Moonfire = true, Shred = true, PrimalWrath = true,
@@ -832,6 +833,12 @@ function Druid:Feral()
     local lunarInsp = known(LUNAR_INSPIRATION) or known(FALLBACK_ID.Moonfire)
     local function have(k)
         if k == "Moonfire" then return lunarInsp end
+        -- talent spells: the game can call them "known" through a related spell when you
+        -- don't have the talent (Primal Wrath, Frantic Frenzy), so trust only IsPlayerSpell
+        if TALENT_ONLY[k] then
+            local p = safe(IsPlayerSpell, ids[k])
+            if p ~= nil and not isSecret(p) then return p == true end
+        end
         -- known is enough: a spell inside a macro isn't seen "on your bars", and skipping it
         -- would hide it from the rotation
         return known(ids[k])
@@ -1032,6 +1039,10 @@ function Druid:Feral()
         if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- Ravage
         if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite 5 CP + 50 energy
         if finisher and ready("PrimalWrath") then return "PrimalWrath" end                        -- full CP, short on energy for Bite: don't wait
+        if not have("PrimalWrath") then                                                            -- no Primal Wrath talent:
+            if finisher and ripPandemic and ready("Rip") then return "Rip" end                    --   Rip your target
+            if finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end      --   then Bite, no waiting
+        end
         if notFull and dotc and berserkUp and ready("Swipe") then return "Swipe" end              -- Claw Rampage (DotC)
         if notFull and cc and ready("Swipe") then return "Swipe" end                              -- Clearcasting
         if notFull and saUp and ready("Swipe") then return "Swipe" end                            -- Sudden Ambush: never on Rake
