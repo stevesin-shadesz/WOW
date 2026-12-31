@@ -25,7 +25,9 @@ if not MaxDps then return end
 local CFG = {
     AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
     FINISH_CP            = 5,    -- finishers (Rip, Ferocious Bite, Primal Wrath) at this many combo points
-    BITE_MIN_ENERGY      = 50,   -- Ferocious Bite needs this much energy
+    BITE_MIN_ENERGY      = 50,   -- Ferocious Bite needs this much energy (Druid of the Claw rotation)
+    BUILD                = "auto", -- "auto" (from your hero talents), "dotc" (Mythic+) or "wildstalker" (raid)
+    WS_AOE_OPENER_TIME   = 12,   -- Wildstalker AoE pull: build the first 5 CP with Rake before Tiger's Fury
     RIP_PANDEMIC         = 7.2,  -- "Rip in pandemic": this many seconds or less left
     RAKE_PANDEMIC        = 4.5,  -- "Rake in pandemic"
     MF_PANDEMIC          = 5.4,  -- "Moonfire in pandemic"
@@ -269,6 +271,7 @@ local ripUntil, rakeUntil, mfUntil = 0, 0, 0
 local rakeSnap, mfSnap = 1, 1        -- snapshot strength your current Rake / Moonfire was applied with
 local tfUntil, berserkUntil = 0, 0
 local tfCastAt, ffCastAt = -999, -999
+local fightStart
 local lastCastRaw = "none"
 local lastCP = 0                      -- combo points before the last finisher (for the Rip backup timer)
 local lastAnnounced
@@ -817,6 +820,7 @@ function Druid:Feral()
 
     local now = GetTime()
     local inCombat = InCombatLockdown()
+    if inCombat then fightStart = fightStart or GetTime() else fightStart = nil end
 
     -- end of the current GCD: a cooldown that is up by then counts as ready (spell queue)
     local shiftEnd = now
@@ -1050,6 +1054,58 @@ function Druid:Feral()
         if notFull and ready("Swipe") then return "Swipe" end                                     -- Swipe
     end
 
+    -----------------------------------------------------------------------
+    -- Wildstalker (raid) rotation, from the Icy Veins Wildstalker guide.
+    -- Used when you don't have Druid of the Claw talents; the functions above stay the
+    -- Druid of the Claw (Mythic+) rotation.
+    -----------------------------------------------------------------------
+    local function talentedHero(id) return safe(IsPlayerSpell, id) == true end
+    local isDotC = talentedHero(TALENT.Ravage) or talentedHero(TALENT.KillingStrikes) or talentedHero(TALENT.ClawRampage)
+    local build = CFG.BUILD
+    if build ~= "dotc" and build ~= "wildstalker" then build = isDotC and "dotc" or "wildstalker" end
+
+    local function wsConvokeOK(aoeMode)            -- ST: with Berserk + Tiger's Fury; AoE: Tiger's Fury
+        if not ready("Convoke") or not tfUp then return false end
+        if aoeMode then return true end
+        return ripUp and (berserkUp or ashamane)
+    end
+    -- AoE opener: Rake to 5 CP first, then Tiger's Fury + Primal Wrath, Berserk, Frenzy, Bite, Convoke
+    local wsAoeOpener = inCombat and fightStart and (now - fightStart) < CFG.WS_AOE_OPENER_TIME
+        and not ripUp and not finisher
+    local function wsCooldowns(aoeMode)
+        if aoeMode and wsAoeOpener then return nil end
+        if tfReady and (inCombat or not aoeMode) then return "TigersFury" end     -- Tiger's Fury on cooldown
+        if tfUp and ready("Berserk") then return "Berserk" end                     -- Berserk with Tiger's Fury
+        if tfUp and notFull and ready(FF) then return FF end                       -- Feral Frenzy during Tiger's Fury
+    end
+    local function wsSingle()
+        if stealthed then                                                           -- opener: Prowl > TF + Rake
+            if tfReady then return "TigersFury" end
+            if rakeNeeded(true) and ready("Rake") then return "Rake" end
+        end
+        local c = wsCooldowns(false); if c then return c end
+        if apex and ready("FerociousBite") then return "FerociousBite" end         -- Apex Predator's Craving (free)
+        if finisher and ripPandemic and ready("Rip") then return "Rip" end         -- Rip missing / pandemic
+        if notFull and wsConvokeOK(false) then return "Convoke" end               -- Convoke with Berserk + TF
+        if finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite at 5 CP with Rip
+        if notFull and rakeNeeded(true) and ready("Rake") then return "Rake" end  -- Rake missing / pandemic
+        if notFull and mfNeeded() and ready("Moonfire") then return "Moonfire" end -- Moonfire (Lunar Inspiration)
+        if notFull and ready("Shred") then return "Shred" end                     -- Shred
+    end
+    local function wsAoe()
+        local c = wsCooldowns(true); if c then return c end
+        if apex and ready("FerociousBite") then return "FerociousBite" end
+        if finisher and tfReady and inCombat and not ripUp then return "TigersFury" end -- opener: TF right before Primal Wrath
+        if finisher and ripLeft <= CFG.PW_REFRESH + shift and ready("PrimalWrath") then return "PrimalWrath" end
+        if finisher and not have("PrimalWrath") and ripPandemic and ready("Rip") then return "Rip" end
+        if notFull and wsConvokeOK(true) then return "Convoke" end                -- Convoke with TF
+        if finisher and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite at 5 CP with Rips
+        if finisher and ready("PrimalWrath") then return "PrimalWrath" end
+        if notFull and targets <= rakeMax and rakeNeeded(false) and ready("Rake") then return "Rake" end -- Rake (cycle targets)
+        if notFull and mfNeeded() and ready("Moonfire") then return "Moonfire" end -- Moonfire (cycle targets)
+        if notFull and ready("Swipe") then return "Swipe" end                     -- Swipe
+    end
+
     local isBoss, bossSrc = bossFight()
     local rule, ruleName = encounterRule()
     if not isBoss then rule, ruleName = nil, nil end
@@ -1061,6 +1117,8 @@ function Druid:Feral()
     local key, list
     if CFG.SUGGEST_CAT_FORM and not inCat and have("CatForm") then
         key, list = "CatForm", "not in Cat Form"
+    elseif build == "wildstalker" then
+        if isAoe then key, list = wsAoe(), "AoE (Wildstalker)" else key, list = wsSingle(), "single target (Wildstalker)" end
     elseif isAoe then
         key, list = aoe(), "AoE"
     else
@@ -1099,7 +1157,7 @@ function Druid:Feral()
     end
 
     if channeling then list = (list or "") .. " (next after Convoke - let the channel finish)" end
-    local modeText = (isAoe and "AoE" or "Single target")
+    local modeText = (isAoe and "AoE" or "Single target") .. (build == "wildstalker" and " - Wildstalker (raid)" or " - Druid of the Claw (M+)")
     if isBoss then modeText = "Boss fight - " .. modeText end
     if ruleName then modeText = ruleName .. ": " .. modeText end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
