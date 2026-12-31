@@ -51,8 +51,8 @@ local CFG = {
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
-    TF_COOLDOWN          = 30,
-    FRENZY_COOLDOWN      = 45,    -- same for Feral / Frantic Frenzy    -- after you cast Tiger's Fury it isn't shown again for this long (game hides the timer)
+    TF_COOLDOWN          = 30,    -- after you cast Tiger's Fury it isn't shown again for this long (game hides the timer)
+    FRENZY_COOLDOWN      = 45,    -- same for Feral / Frantic Frenzy
     SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon until it's ready, true = show the ability you're pooling for
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
 }
@@ -62,6 +62,7 @@ local CFG = {
 --   aoeAt = n           : AoE priority at n+ targets in this fight
 --   singleTarget = true : always the single target priority in this fight
 local ENCOUNTERS = {
+    ["Ula'tek"] = { aoeAt = 3 },   -- stay on the boss with 1-2 adds; Swipe / Primal Wrath at 3+
 }
 
 local NAMES = {
