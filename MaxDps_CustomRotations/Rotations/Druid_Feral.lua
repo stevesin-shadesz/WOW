@@ -52,6 +52,7 @@ local CFG = {
     FORCE_TARGETS        = nil,  -- a number forces the target count
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
+    TF_COOLDOWN          = 30,    -- after you cast Tiger's Fury it isn't shown again for this long (game hides the timer)
     SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon until it's ready, true = show the ability you're pooling for
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
 }
@@ -265,6 +266,7 @@ end
 local ripUntil, rakeUntil, mfUntil = 0, 0, 0
 local rakeSnap, mfSnap = 1, 1        -- snapshot strength your current Rake / Moonfire was applied with
 local tfUntil, berserkUntil = 0, 0
+local tfCastAt = -999
 local lastCP = 0                      -- combo points before the last finisher (for the Rip backup timer)
 local lastAnnounced
 local encName, encID
@@ -349,6 +351,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
         mfUntil, mfSnap = now + CFG.MF_DURATION, snapNow(now, false)
     elseif name == NAMES.TigersFury then
         tfUntil = now + CFG.TF_DURATION
+        tfCastAt = now
     elseif name == NAMES.Berserk or name == AURAS.Incarnation then
         berserkUntil = now + CFG.BERSERK_DURATION
     end
@@ -869,6 +872,11 @@ function Druid:Feral()
         if COOLDOWNS[k] then
             local r = cd(k)
             if r == nil then return false end      -- hidden by the game: never guess
+            -- Tiger's Fury: the game can report it ready right after you press it (timer hidden).
+            -- Trust only a real cooldown time within TF_COOLDOWN of your last cast.
+            if k == "TigersFury" and cdHow[k] ~= "cooldown time" and now - tfCastAt < CFG.TF_COOLDOWN - 0.2 then
+                return false
+            end
             -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
             return r <= (OFF_GCD[k] and offShift or shift) + 0.05
         end
