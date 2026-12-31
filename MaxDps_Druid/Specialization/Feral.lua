@@ -1028,6 +1028,7 @@ function Druid:Feral()
             return "PrimalWrath" end
         if ravage and finisher and ready("FerociousBite") then return "FerociousBite" end         -- Ravage
         if finisher and biteEnergy and ripUp and ready("FerociousBite") then return "FerociousBite" end -- Bite 5 CP + 50 energy
+        if finisher and ready("PrimalWrath") then return "PrimalWrath" end                        -- full CP, short on energy for Bite: don't wait
         if notFull and dotc and berserkUp and ready("Swipe") then return "Swipe" end              -- Claw Rampage (DotC)
         if notFull and cc and ready("Swipe") then return "Swipe" end                              -- Clearcasting
         if notFull and saUp and ready("Swipe") then return "Swipe" end                            -- Sudden Ambush: never on Rake
