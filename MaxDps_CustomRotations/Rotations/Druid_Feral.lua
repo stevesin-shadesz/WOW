@@ -267,6 +267,7 @@ local ripUntil, rakeUntil, mfUntil = 0, 0, 0
 local rakeSnap, mfSnap = 1, 1        -- snapshot strength your current Rake / Moonfire was applied with
 local tfUntil, berserkUntil = 0, 0
 local tfCastAt = -999
+local lastCastRaw = "none"
 local lastCP = 0                      -- combo points before the last finisher (for the Rip backup timer)
 local lastAnnounced
 local encName, encID
@@ -338,6 +339,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
         end
         return
     end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then lastCastRaw = isSecret(sid) and "hidden" or tostring(sid) end
     sid = num(sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
     if not name then return end
@@ -736,6 +738,7 @@ MaxDps.FeralDebug = function()
     out("Cooldown Manager tracked buffs: " .. (#tracked > 0 and table.concat(tracked, ", ") or "none"))
     for _, k in ipairs({ "TigersFury", "Berserk", "Convoke", "FeralFrenzy", "FranticFrenzy" }) do
         local r = dbg.cd and dbg.cd[k]
+        if k == "TigersFury" then out("  last spell id from cast event: " .. tostring(dbg.lastCast)) out(string.format("  Tiger's Fury last cast seen: %s", dbg.tfSince and dbg.tfSince < 900 and string.format("%.1fs ago", dbg.tfSince) or "never (cast not detected)")) end
         out(string.format("  %s [%s]: %s", k, tostring(dbg.cdHow and dbg.cdHow[k]), r == nil and "hidden by game (not suggested)" or
             (r <= 0 and "ready" or (r >= 999 and "on cooldown" or string.format("%.1fs left", r)))))
     end
@@ -874,8 +877,9 @@ function Druid:Feral()
             if r == nil then return false end      -- hidden by the game: never guess
             -- Tiger's Fury: the game can report it ready right after you press it (timer hidden).
             -- Trust only a real cooldown time within TF_COOLDOWN of your last cast.
-            if k == "TigersFury" and cdHow[k] ~= "cooldown time" and now - tfCastAt < CFG.TF_COOLDOWN - 0.2 then
-                return false
+            if k == "TigersFury" and cdHow[k] ~= "cooldown time" then
+                if now - tfCastAt < CFG.TF_COOLDOWN - 0.2 then return false end
+                if buff("TigersFury") then return false end   -- its buff is up: it was just cast
             end
             -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
             return r <= (OFF_GCD[k] and offShift or shift) + 0.05
@@ -1092,6 +1096,8 @@ function Druid:Feral()
     dbg.cd = {}
     for k, v in pairs(cdRem) do dbg.cd[k] = v or nil end
     dbg.cdHow = cdHow
+    dbg.tfSince = now - tfCastAt
+    dbg.lastCast = lastCastRaw
     dbg.boss, dbg.bossSrc = isBoss, bossSrc
     dbg.targets, dbg.list, dbg.spell, dbg.cp, dbg.energy, dbg.energyMax, dbg.cat =
         targets, list, spell, cp, energy, energyMax, inCat
