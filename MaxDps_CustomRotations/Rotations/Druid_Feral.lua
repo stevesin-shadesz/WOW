@@ -834,7 +834,12 @@ function Druid:Feral()
     local ids, cdRem, cdHow = {}, {}, {}
     for k in pairs(NAMES) do ids[k] = idOf(k) end
     ids.Moonfire = FALLBACK_ID.Moonfire          -- the Cat Form Moonfire (Lunar Inspiration), never the caster one
-    local lunarInsp = known(LUNAR_INSPIRATION) or known(FALLBACK_ID.Moonfire)
+    -- Moonfire in Cat Form only with the Lunar Inspiration talent (strict check: "known" can be
+    -- true through regular Moonfire)
+    local liTalent = safe(IsPlayerSpell, LUNAR_INSPIRATION)
+    local lunarInsp
+    if liTalent ~= nil and not isSecret(liTalent) then lunarInsp = liTalent == true
+    else lunarInsp = known(LUNAR_INSPIRATION) end
     local function have(k)
         if k == "Moonfire" then return lunarInsp end
         -- talent spells: the game can call them "known" through a related spell when you
