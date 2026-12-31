@@ -23,6 +23,9 @@ if not MaxDps then return end
 local CFG = {
     FINISH_CP           = 6,     -- finishers at this many combo points or more
     AOE_TARGETS         = 2,     -- Black Powder / Shuriken Storm at this many targets or more
+    DANCE_POOL_ENERGY   = 70,    -- pool to this much energy before Shadow Dance (only when the game shows your energy)
+    DANCE_POOL_MAX      = 2,     -- ...but never hold Shadow Dance longer than this (seconds)
+    SHIV_BEFORE_COUP    = true,  -- boss fights: Shiv inside Shadow Dance right before Coup de Grace (top players)
     WAIT_FOR_ENERGY     = true,    -- empty icon until you can afford the spell (false: show it anyway)
     RANGE_SPELL         = "Blind", -- enemies must be in range of this spell to count (15 yd)
     REQUIRE_IN_COMBAT   = true,  -- skip enemies that aren't in combat (dummies: /run MaxDps.SubDummyMode())
@@ -123,6 +126,7 @@ local SB = {
 }
 
 -- spells this file glows itself (the generic "offensive cooldowns" glow skips them; Vanish is never glowed)
+local danceReadyAt   -- when Shadow Dance became ready (energy pooling)
 local MANAGED = { "Shadow Dance", "Shadow Blades", "Secret Technique", "Goremaw's Bite", "Vanish" }
 local managedNames = {}
 for _, n in ipairs(MANAGED) do managedNames[n] = true end
@@ -906,7 +910,18 @@ function Rogue:Subtlety()
     local danceID  = idFor("Shadow Dance", SB.ShadowDance)
     local bladesID = idFor("Shadow Blades", SB.ShadowBlades)
     local stID     = idFor("Secret Technique", SB.SecretTechnique)
+    local shivID   = idFor("Shiv", 5938)
     local danceReady = readyNow(danceID, true)
+    -- pool energy before Shadow Dance (top players press it at 70-85 energy). Only works when the
+    -- game shows your energy; never held longer than DANCE_POOL_MAX
+    if danceReady == true and inCombatGrace() and not inDance then
+        danceReadyAt = danceReadyAt or GetTime()
+    else
+        danceReadyAt = nil
+    end
+    local eNow = num(UnitPower("player", 3))
+    local danceHold = danceReadyAt ~= nil and eNow ~= nil and eNow < CFG.DANCE_POOL_ENERGY
+        and (GetTime() - danceReadyAt) < CFG.DANCE_POOL_MAX
     local bladesReady = readyNow(bladesID, true)
     cdGlow(gb, true)
     -- glow only once actually ready (false = still on cooldown; nil = game hides it, MaxDps decides)
@@ -915,7 +930,7 @@ function Rogue:Subtlety()
     -- during the opener, hold the Shadow Dance / burst macro glow until its Shadow Blades step
     local burstStep = 7
     local openerHold = CFG.OPENER and opener.armed and opener.step < burstStep
-    strictGlow(danceID, fighting and not inDance and not openerHold, danceReady)   -- on cooldown, just not while already dancing
+    strictGlow(danceID, fighting and not inDance and not openerHold and not danceHold, danceReady)   -- on cooldown, just not while already dancing
     strictGlow(bladesID, fighting and inDance, bladesReady)
     dbg.bladesID, dbg.bladesReady = bladesID, bladesReady
     cdGlow(stID, inDance and (cp == nil or enough))
@@ -1075,6 +1090,10 @@ function Rogue:Subtlety()
     -- single target from stealth (Stealth / Vanish, not Shadow Dance): open with Shadowstrike
     elseif stealthOpener then
         spell = stealthOpener
+    -- pooling energy for Shadow Dance (energy visible, below DANCE_POOL_ENERGY, at most DANCE_POOL_MAX s)
+    elseif fighting and not inDance and danceHold and known(danceID) then
+        dbg.spell, dbg.src = nil, "pooling energy for Shadow Dance"
+        return 0
     -- Shadow Dance on cooldown: main icon too, when the game says it's ready (off the GCD, so it goes first)
     elseif fighting and not inDance and danceReady == true and known(danceID) then
         spell = danceID
@@ -1084,6 +1103,10 @@ function Rogue:Subtlety()
     -- Secret Technique during Shadow Dance at 6+ combo points, when the game says it's ready
     elseif inDance and enough and stReady == true and known(stID) and usableIgnoringEnergy(stID) then
         spell = stID
+    -- boss fights: Shiv right before Coup de Grace inside Shadow Dance (Secret Technique > Shiv > Coup de Grace)
+    elseif CFG.SHIV_BEFORE_COUP and isBoss and inDance and enough and coupActive() and known(shivID)
+        and readyNow(shivID) == true and usableIgnoringEnergy(shivID) then
+        spell = shivID
     elseif aoe then
         if (stealthNoDance or buffUp(SB.SilentStorm) or buffUpByName("Silent Storm")) then
             spell = pick("Shuriken Storm")
