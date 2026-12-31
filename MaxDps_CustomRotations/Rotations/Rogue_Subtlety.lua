@@ -17,7 +17,7 @@ if not MaxDps then return end
          target count - none of which need cooldown timers. If the game hides your combo points,
          the main icon stays empty (Blizzard's suggestion is never used).
 
-     Commands: /run MaxDps.SubTargets(n)  (nil = auto)   /run MaxDps.SubDummyMode()   /run MaxDps.SubDebug()
+     Commands: /run MaxDps.SubTalentCheck() (compare talents with top players)   /run MaxDps.SubTargets(n)  (nil = auto)   /run MaxDps.SubDummyMode()   /run MaxDps.SubDebug()
 ]]
 
 local CFG = {
@@ -606,6 +606,39 @@ MaxDps.EleTargets, MaxDps.EleDummyMode = MaxDps.SubTargets, MaxDps.SubDummyMode
 
 local dbg = {}
 local lastLink, burstButtons = 0, 0   -- burst macro linking (see below)
+-- Talent check against 3 top Mythic+ Subtlety players (Warcraft Logs, Altar of Fangs, Season 2):
+-- /run MaxDps.SubTalentCheck()   lists each talent where your choice differs from theirs
+local TOP_TALENTS = {{90636,112521,1},{90638,112523,1},{90639,112525,2},{90640,112526,1},{90684,112572,1},{90686,112574,1},{90687,112575,1},{90690,112578,1},{90692,112580,1},{90695,112583,1},{90697,112585,1},{90700,112588,1},{90703,112591,1},{90704,112592,1},{90706,112594,2},{90709,112597,1},{90710,112598,1},{90715,112603,1},{90716,112604,1},{90718,112606,1},{90721,112609,1},{90722,112610,1},{90723,112611,1},{90724,112612,1},{90726,112614,1},{90727,112615,1},{90730,112618,1},{90731,112619,1},{90732,112620,2},{90733,112621,1},{90734,112623,1},{90735,112625,1},{90738,112628,1},{90739,112629,1},{90740,112630,1},{90742,112632,1},{90743,112633,1},{90745,112635,1},{90746,112636,1},{90747,112638,1},{90748,112639,1},{90749,112640,2},{90750,112642,1},{90751,112643,2},{90752,112644,1},{90754,112646,1},{90758,112650,1},{90760,112652,1},{90762,112654,1},{90763,112655,1},{90764,112657,1},{94562,117145,1},{94580,117168,1},{94582,117170,1},{95111,117708,1},{95115,117712,1},{95116,117713,1},{95118,117715,1},{95121,117718,1},{95128,117725,1},{95133,117730,1},{95134,117731,1},{95137,117734,1},{95140,117737,1},{95141,117738,1},{90741,117740,1},{99842,123370,1},{101714,125615,1},{101715,125619,1},{109763,136021,1},{109764,136022,1},{109765,136023,1},{90701,136807,1},{110323,136881,1},{110325,136883,1}}
+MaxDps.SubTalentCheck = function()
+    local ok, err = pcall(function()
+        local cfg = C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID()
+        if not cfg then out("talent check: your talents aren't available right now") return end
+        local function entryName(e)
+            local ei = C_Traits.GetEntryInfo(cfg, e)
+            local di = ei and ei.definitionID and C_Traits.GetDefinitionInfo(ei.definitionID)
+            local sid = di and (di.overriddenSpellID or di.spellID)
+            return (sid and C_Spell.GetSpellName(sid)) or ("talent " .. e)
+        end
+        local diff = 0
+        out("Talent check vs top Mythic+ players:")
+        for _, t in ipairs(TOP_TALENTS) do
+            local n = C_Traits.GetNodeInfo(cfg, t[1])
+            local ae = n and n.activeEntry
+            local cur = ae and ae.entryID
+            local rank = (ae and ae.rank) or (n and n.activeRank) or 0
+            if cur ~= t[2] or rank < t[3] then
+                diff = diff + 1
+                local want = entryName(t[2]) .. (t[3] > 1 and (" (" .. t[3] .. " points)") or "")
+                local have = (cur and rank > 0) and (entryName(cur) .. (cur == t[2] and (" (" .. rank .. " points)") or "")) or "not taken"
+                out("  top players: " .. want .. "  -  you: " .. have)
+            end
+        end
+        out(diff == 0 and "  Your talents match the top players' build."
+            or ("  " .. diff .. " talent(s) differ from the top players' build."))
+    end)
+    if not ok then out("talent check failed: " .. tostring(err)) end
+end
+
 MaxDps.SubDebug = function()
     out(string.format("boss=%s (%s)", tostring(dbg.boss), tostring(dbg.bossSrc)))
     MaxDps.SubEncounter()
