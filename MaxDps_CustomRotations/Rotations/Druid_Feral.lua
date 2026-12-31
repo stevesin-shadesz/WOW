@@ -897,12 +897,13 @@ function Druid:Feral()
             if r == nil then return false end      -- hidden by the game: never guess
             -- Tiger's Fury: the game can report it ready right after you press it (timer hidden).
             -- Trust only a real cooldown time within TF_COOLDOWN of your last cast.
-            if k == "TigersFury" and cdHow[k] ~= "cooldown time" then
+            -- (in combat the game can report only the GCD for them, which reads as "ready";
+            -- so after your cast they stay hidden for their whole cooldown, whatever it says)
+            if k == "TigersFury" then
                 if now - tfCastAt < CFG.TF_COOLDOWN - 0.2 then return false end
                 if buff("TigersFury") then return false end   -- its buff is up: it was just cast
             end
-            if (k == "FeralFrenzy" or k == "FranticFrenzy") and cdHow[k] ~= "cooldown time"
-                and now - ffCastAt < CFG.FRENZY_COOLDOWN - 0.2 then
+            if (k == "FeralFrenzy" or k == "FranticFrenzy") and now - ffCastAt < CFG.FRENZY_COOLDOWN - 0.2 then
                 return false
             end
             -- off-GCD cooldowns must be up NOW (the rest only need to be up when the GCD ends)
