@@ -17,6 +17,7 @@ SPECS = [  # (class, spec function, source file)
     ("Paladin", "Retribution", "MaxDps_Paladin/Specialization/Retribution.lua"),
     ("Druid", "Guardian", "MaxDps_Druid/Specialization/Guardian.lua"),
     ("Druid", "Feral", "MaxDps_Druid/Specialization/Feral.lua"),
+    ("Warrior", "Arms", "MaxDps_Warrior/Specialization/Arms.lua"),
 ]
 
 TOC = """## Interface: 120105
@@ -49,6 +50,7 @@ local SPEC_FN = {
     Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
     Paladin = { [3] = "Retribution" },
     Druid   = { [2] = "Feral", [3] = "Guardian" },
+    Warrior = { [1] = "Arms" },
 }
 
 -- messages go to the chat tab named CHAT_TAB (any letter case); without that tab, to the main chat window

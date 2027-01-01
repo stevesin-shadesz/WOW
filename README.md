@@ -2,7 +2,7 @@
 
 ## Modified MaxDPS class modules (in use)
 Copy over the files of the same name in `World of Warcraft\_retail_\Interface\AddOns\`, then `/reload`.
-Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman / MaxDps_Hunter / MaxDps_Paladin / MaxDps_Druid updates.
+Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy after MaxDps_Rogue / MaxDps_Shaman / MaxDps_Hunter / MaxDps_Paladin / MaxDps_Druid / MaxDps_Warrior updates.
 
 - `MaxDps_Rogue/Specialization/Assassination.lua` - Assassination Rogue (Fatebound). Commands: `/run MaxDps.AssaDebug()`, `AssaTargets(n)`, `AssaBoss(true|false|nil)`, `AssaDummyMode()`
 - `MaxDps_Rogue/Specialization/Subtlety.lua` - Subtlety Rogue. Commands: `/run MaxDps.SubDebug()`, `SubTargets(n)`, `SubBoss(true|false|nil)`, `SubDummyMode()`, `SubEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
@@ -11,6 +11,7 @@ Turn OFF the matching custom rotation in /maxdps -> Custom Rotations. Re-copy af
 - `MaxDps_Hunter/Specialization/Beastmastery.lua` - Beast Mastery Hunter. Commands: `/run MaxDps.BMDebug()`, `BMTargets(n)`, `BMBoss(true|false|nil)`, `BMDummyMode()`, `BMEncounter()`
 - `MaxDps_Druid/Specialization/Guardian.lua` - Guardian Druid. Commands: `/run MaxDps.GuardDebug()`, `GuardTargets(n)`, `GuardBoss(true|false|nil)`, `GuardDummyMode()`, `GuardEncounter()`
 - `MaxDps_Druid/Specialization/Feral.lua` - Feral Druid. Commands: `/run MaxDps.FeralDebug()`, `FeralTargets(n)`, `FeralBoss(true|false|nil)`, `FeralDummyMode()`, `FeralEncounter()`
+- `MaxDps_Warrior/Specialization/Arms.lua` - Arms Warrior (Icy Veins guide + top M+ Slayer logs). Commands: `/run MaxDps.ArmsDebug()`, `ArmsTargets(n)`, `ArmsBoss(true|false|nil)`, `ArmsDummyMode()`, `ArmsEncounter()`
 - `MaxDps_Paladin/Specialization/Retribution.lua` - Retribution Paladin. Commands: `/run MaxDps.RetDebug()`, `RetTargets(n)`, `RetBoss(true|false|nil)`, `RetDummyMode()`, `RetEncounter()` (per-boss rules: `ENCOUNTERS` table at the top)
 - `*.original.lua` - the unmodified MaxDPS versions, to switch back.
 
@@ -38,7 +39,7 @@ All modified rotations in a single addon folder. The stock `MaxDps_<Class>` addo
 1. Copy the `MaxDps_CustomRotations` folder into `Interface\AddOns\`.
 2. `/reload` (make sure "MaxDps Custom Rotations" is enabled in the AddOns list).
 
-When MaxDps loads a class module, the rotations for that class are installed from this folder in place of the stock ones. Chat confirms it ("MaxDps Custom Rotations installed Rogue Subtlety" / "active: custom Rogue Subtlety rotation"), and `/run MaxDps.CustomStatus()` shows at any time whether the custom rotation for your current spec is running. Specs covered: Assassination and Subtlety Rogue, Elemental Shaman, Marksmanship and Beast Mastery Hunter, Retribution Paladin, Guardian and Feral Druid. All macros and `/run MaxDps.<Spec>...` commands work the same.
+When MaxDps loads a class module, the rotations for that class are installed from this folder in place of the stock ones. Chat confirms it ("MaxDps Custom Rotations installed Rogue Subtlety" / "active: custom Rogue Subtlety rotation"), and `/run MaxDps.CustomStatus()` shows at any time whether the custom rotation for your current spec is running. Specs covered: Assassination and Subtlety Rogue, Elemental Shaman, Marksmanship and Beast Mastery Hunter, Retribution Paladin, Guardian and Feral Druid, Arms Warrior. All macros and `/run MaxDps.<Spec>...` commands work the same.
 
 The folder is generated from the files under `MaxDps_<Class>/Specialization/` by `python3 tools/build_custom_addon.py`; edit those, then rebuild. (Copying the single files into the class folders still works too.)
 
@@ -72,4 +73,4 @@ With MaxDps's "Enable on combat" option on, the class module only loads at your 
 - Trash pulls only: in a boss fight (between the game's encounter start and end, a boss frame up, or a boss target) pressing it does nothing, and the boss / per-boss rules apply.
 - A boss fight starting also clears any mode you forced on trash (e.g. a chain pull into the boss), so it never carries into the boss or comes back after it.
 - Not switching? Run `/run MaxDps.ToggleStatus()`: it shows the mode, whether the boss check is blocking it and why, the counted targets, and what your last press did. This is a status command only; it does not switch the mode.
-- Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery). If more enemies are counted, the real number is used.
+- Forced AoE counts the fight as at least 2 targets (Rogue, Paladin, Guardian, Feral) or 3 (Elemental, Marksmanship, Beast Mastery, Arms). If more enemies are counted, the real number is used.

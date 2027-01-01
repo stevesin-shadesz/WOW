@@ -2,7 +2,7 @@
 ## Title: MaxDps Custom Rotations
 ## Notes: Modified MaxDps rotations for every class in one folder. Leaves the MaxDps_<Class> addons untouched.
 ## Dependencies: MaxDps
-## Version: 2026-12-31
+## Version: 2027-01-01
 
 Loader.lua
 Rotations\Rogue_Subtlety.lua
@@ -13,3 +13,4 @@ Rotations\Hunter_BeastMastery.lua
 Rotations\Paladin_Retribution.lua
 Rotations\Druid_Guardian.lua
 Rotations\Druid_Feral.lua
+Rotations\Warrior_Arms.lua
