@@ -21,10 +21,11 @@ if not MaxDps then return end
      * Fel-Scarred (single target and AoE): Vengeful Retreat > Metamorphosis > The Hunt (held while Metamorphosis
        is ready, so it empowers Abyssal Gaze) > Immolation Aura at 2 charges > Death Sweep inside Essence Break or
        with Demonsurge > Annihilation with Demonsurge > Eye Beam / Abyssal Gaze > Essence Break > Death Sweep /
-       Blade Dance > Annihilation / Chaos Strike > Immolation Aura / Consuming Fire > Felblade > Fel Rush.
+       Blade Dance > Consuming Fire with Demonsurge > Annihilation / Chaos Strike > Immolation Aura / Consuming Fire >
+       Felblade > Fel Rush. AoE: Immolation Aura / Consuming Fire comes before Annihilation / Chaos Strike.
        AoE: Immolation Aura charges are spent before Metamorphosis (it gives them back).
-     * Vengeful Retreat is suggested right before Metamorphosis, and otherwise on cooldown (Exergy), except when
-       Metamorphosis is back within VR_HOLD seconds (it's saved for it).
+     * Vengeful Retreat and Fel Rush are OFF (they move you). With VENGEFUL_RETREAT = true, Vengeful Retreat is
+       suggested right before Metamorphosis and otherwise on cooldown, unless Metamorphosis is back within VR_HOLD seconds.
      * Throw Glaive is never suggested (the top players never press it - the logged Throw Glaives are procs).
      * Openers: the guide's openers for each hero tree (single target or AoE), step by step; a step that
        isn't ready is skipped.
@@ -40,8 +41,8 @@ local CFG = {
     BUILD                = nil,  -- nil = from your talents; "reaver" or "felscarred" forces one
     EB_DURATION          = 6,    -- Essence Break debuff length (4s + 2s from the tier set; 6s in the logs)
     VR_HOLD              = 5,    -- save Vengeful Retreat for Metamorphosis when it's back within this many seconds
-    VENGEFUL_RETREAT     = true, -- false: never suggest Vengeful Retreat (it moves you backwards)
-    FEL_RUSH             = true, -- false: never suggest Fel Rush (it moves you forwards)
+    VENGEFUL_RETREAT     = false, -- true: suggest Vengeful Retreat (it moves you backwards)
+    FEL_RUSH             = false, -- true: suggest Fel Rush when nothing else is ready (it moves you forwards)
     SURGE_TIME_META      = 20,   -- Fel-Scarred: Demonsurge from Metamorphosis lasts this long (backup timer)
     SURGE_TIME_DEMONIC   = 10,   -- Fel-Scarred: Demonsurge from Eye Beam (Demonic) lasts this long (backup timer)
     RG_BUFF_TIME         = 20,   -- Rending Strike / Glaive Flurry backup timer after Reaver's Glaive
@@ -901,6 +902,9 @@ function DemonHunter:Havoc()
 
     -- Fel-Scarred Demonsurge: own timers, cleared if the buff is readable and gone
     local function surgeUp(k) return surge[k] ~= nil and now < surge[k] end
+    -- Immolation Aura has turned into Consuming Fire (Fel-Scarred Metamorphosis)
+    local consumingFire = ids.ImmolationAura ~= baseIds.ImmolationAura
+        or str(C_Spell.GetSpellName(ids.ImmolationAura or 0)) == "Consuming Fire"
     do
         local a = safe(C_UnitAuras.GetAuraDataBySpellName, "player", AURAS.Demonsurge, "HELPFUL")
         if a == nil and not isSecret(a) and inCombat and viewerBuffActive(AURAS.Demonsurge) == false then wipe(surge) end
@@ -979,8 +983,13 @@ function DemonHunter:Havoc()
         if eyeBeamOK() then return "EyeBeam" end                                                      -- 7
         if ready("EssenceBreak") then return "EssenceBreak" end                                       -- 8
         if ready("BladeDance") then return "BladeDance" end                                           -- 9
+        if aoe then
+            if ready("ImmolationAura") then return "ImmolationAura" end                               -- 10 (AoE)
+        elseif consumingFire and surgeUp("ImmolationAura") and ready("ImmolationAura") then
+            return "ImmolationAura"                                  -- 10: Consuming Fire with Demonsurge
+        end
         if ready("ChaosStrike") then return "ChaosStrike" end                                         -- 11
-        if ready("ImmolationAura") then return "ImmolationAura" end                                   -- 12
+        if not aoe and ready("ImmolationAura") then return "ImmolationAura" end                       -- 12
         if ready("Felblade") then return "Felblade" end                                               -- 13
         return felRush()                                                                              -- 14
     end
