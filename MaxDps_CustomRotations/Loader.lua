@@ -19,6 +19,7 @@ local SPEC_FN = {
     Paladin = { [3] = "Retribution" },
     Druid   = { [2] = "Feral", [3] = "Guardian" },
     Warrior = { [1] = "Arms" },
+    DemonHunter = { [1] = "Havoc" },
 }
 
 -- messages go to the chat tab named CHAT_TAB (any letter case); without that tab, to the main chat window
