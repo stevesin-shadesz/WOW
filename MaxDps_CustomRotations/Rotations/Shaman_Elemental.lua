@@ -40,7 +40,8 @@ local CFG = {
                                  -- resets when combat ends, like a forced target count
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when switching between 1 / 2 / 3 / 4+ targets
-    LB_MAX_IN_A_ROW      = 2,    -- Lava Burst at most this many times in a row (all rotations), unless Lava Surge procs
+    LB_MAX_IN_A_ROW      = 1,    -- Lava Burst at most this many times in a row (all rotations), unless Lava Surge procs
+                                 -- (top +24 logs: almost never two in a row)
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -48,8 +49,8 @@ local CFG = {
 --   aoe4At = n : at n+ targets use the normal 4+ target rotation (Earthquake allowed);
 --                fewer targets keep the boss rules (2-target rules at 2+, single target alone)
 local ENCOUNTERS = {
-    ["The Writhing Coil"] = { aoe4At = 4 },   -- Altar of Fangs
-    ["Uncoiled Writhe"]   = { aoe4At = 4, label = "The Writhing Coil" },  -- its split adds' boss frames (backup)
+    ["The Writhing Coil"] = { aoe4At = 3 },   -- Altar of Fangs (top +24 logs: Earthquake from 3 targets)
+    ["Uncoiled Writhe"]   = { aoe4At = 3, label = "The Writhing Coil" },  -- its split adds' boss frames (backup)
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
     ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
     ["Avatar of Sethraliss"] = { aoe4At = 4 },  -- Temple of Sethraliss
