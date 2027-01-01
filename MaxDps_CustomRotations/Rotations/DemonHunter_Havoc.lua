@@ -27,7 +27,7 @@ if not MaxDps then return end
        Blade Dance > Consuming Fire with Demonsurge > Annihilation / Chaos Strike > Immolation Aura / Consuming Fire >
        Felblade > Fel Rush. AoE: Immolation Aura / Consuming Fire comes before Annihilation / Chaos Strike.
        AoE: Immolation Aura charges are spent before Metamorphosis (it gives them back).
-     * Vengeful Retreat and Fel Rush are OFF (they move you). With VENGEFUL_RETREAT = true, Vengeful Retreat is
+     * Vengeful Retreat is only used in the opener, right before Metamorphosis; Fel Rush is OFF (they move you). With VENGEFUL_RETREAT = true, Vengeful Retreat is
        suggested right before Metamorphosis and otherwise on cooldown, unless Metamorphosis is back within VR_HOLD seconds.
      * Throw Glaive is never suggested (the top players never press it - the logged Throw Glaives are procs).
      * Openers: the guide's openers for each hero tree (single target or AoE), step by step; a step that
@@ -45,6 +45,7 @@ local CFG = {
     EB_DURATION          = 6,    -- Essence Break debuff length (4s + 2s from the tier set; 6s in the logs)
     VR_HOLD              = 5,    -- save Vengeful Retreat for Metamorphosis when it's back within this many seconds
     VENGEFUL_RETREAT     = false, -- true: suggest Vengeful Retreat (it moves you backwards)
+    OPENER_VR            = true,  -- opener: Vengeful Retreat right before Metamorphosis (even with VENGEFUL_RETREAT off)
     FEL_RUSH             = false, -- true: suggest Fel Rush when nothing else is ready (it moves you forwards)
     SURGE_TIME_META      = 20,   -- Fel-Scarred: Demonsurge from Metamorphosis lasts this long (backup timer)
     SURGE_TIME_DEMONIC   = 10,   -- Fel-Scarred: Demonsurge from Eye Beam (Demonic) lasts this long (backup timer)
@@ -1017,7 +1018,9 @@ function DemonHunter:Havoc()
             if (castCount[step] or 0) < seen[step] then
                 local ok = ready(step)
                 if step == "ReaversGlaive" then ok = ok and rgUp end
-                if step == "VengefulRetreat" then ok = ok and CFG.VENGEFUL_RETREAT and ready("Metamorphosis") end
+                if step == "VengefulRetreat" then
+                    ok = ok and (CFG.VENGEFUL_RETREAT or CFG.OPENER_VR) and ready("Metamorphosis")
+                end
                 if ok then key, list = step, "opener " .. i .. "/" .. #steps break end
                 if not inCombat then break end         -- out of combat: only the first step
             end
