@@ -15,7 +15,8 @@ if not MaxDps then return end
        Colossus Smash > Execute with 2 Sudden Death stacks > Execute to stack Imminent Demise before
        Bladestorm > Bladestorm in Colossus Smash > Heroic Strike > Mortal Strike > Execute with Sudden Death >
        Overpower > Cleave to refresh Rend (under 5s) > Slam.
-     * Execute phase (target under 35%, single target): Avatar > Colossus Smash > Heroic Strike > Bladestorm >
+     * Execute phase (target under 35%, single target): Avatar > Colossus Smash > Heroic Strike > (Bladestorm, as the
+       top players use it under 35% too) >
        Mortal Strike (Rend under 5s or Fierce Followthrough) > Execute (Sudden Death or 40+ rage) >
        Overpower > Execute.
      * 2 targets: single target priority plus Sweeping Strikes on cooldown.
@@ -25,7 +26,10 @@ if not MaxDps then return end
      * Bladestorm waits for Colossus Smash only when Colossus Smash is back within BLADESTORM_HOLD seconds
        (that's what the top players do). During Bladestorm the icon shows the spell to press after it.
      * Heroic Strike is only shown while its proc is up (Master of Warfare); otherwise Slam.
-     * Charge is never suggested (it's movement) - open with it yourself.
+     * Openers start with Charge when the target is in Charge range (AoE: Sweeping Strikes first, it can be
+       cast before the pull). Single target: Charge > Mortal Strike > Avatar > Colossus Smash > Bladestorm.
+       AoE: Sweeping Strikes > Charge > Cleave > Avatar > Colossus Smash > Bladestorm. Charge is only
+       suggested in the opener, never in the middle of a fight.
      * Colossus (Demolish) is supported with Demolish in Colossus Smash; the rest follows the same priority.
      * Procs in combat: if the icon misses Sudden Death / Heroic Strike procs, put Sudden Death,
        Master of Warfare, Imminent Demise and Collateral Damage in Blizzard's Cooldown Manager (Tracked Buffs).
@@ -69,11 +73,12 @@ local NAMES = {
     MortalStrike = "Mortal Strike", Execute = "Execute", Overpower = "Overpower", Slam = "Slam",
     HeroicStrike = "Heroic Strike", Cleave = "Cleave", ColossusSmash = "Colossus Smash", Warbreaker = "Warbreaker",
     Avatar = "Avatar", Bladestorm = "Bladestorm", SweepingStrikes = "Sweeping Strikes", Demolish = "Demolish",
+    Charge = "Charge",
 }
 local FALLBACK_ID = {
     MortalStrike = 12294, Execute = 281000, Overpower = 7384, Slam = 1464, HeroicStrike = 1269383, Cleave = 845,
     ColossusSmash = 167105, Warbreaker = 262161, Avatar = 107574, Bladestorm = 446035, SweepingStrikes = 260708,
-    Demolish = 436358,
+    Demolish = 436358, Charge = 100,
 }
 local EXECUTE_IDS = { 281000, 163201, 5308, 260798 }
 -- buffs by spell ID (two different buffs are called Master of Warfare; 1269391 is the Heroic Strike proc)
@@ -89,7 +94,7 @@ local managedNames = { ["Avatar"] = true, ["Colossus Smash"] = true, ["Warbreake
                        ["Demolish"] = true, ["Sweeping Strikes"] = true }
 -- spells with a cooldown / charges: only suggested when the game says they're ready
 local COOLDOWNS = { MortalStrike = true, Overpower = true, Cleave = true, ColossusSmash = true, Warbreaker = true,
-                    Avatar = true, Bladestorm = true, SweepingStrikes = true, Demolish = true }
+                    Avatar = true, Bladestorm = true, SweepingStrikes = true, Demolish = true, Charge = true }
 
 local GetItemCooldown = C_Item.GetItemCooldown
 local usedTrinkets = {}
@@ -242,8 +247,8 @@ end
 ---------------------------------------------------------------------------
 -- cast tracking: opener steps, Rend / Colossus Smash / Bladestorm timers, encounters, combat start
 ---------------------------------------------------------------------------
-local ST_OPENER  = { "Cleave", "Avatar", "ColossusSmash", "Bladestorm" }
-local AOE_OPENER = { "SweepingStrikes", "Cleave", "Avatar", "ColossusSmash", "Bladestorm" }
+local ST_OPENER  = { "Charge", "MortalStrike", "Avatar", "ColossusSmash", "Bladestorm" }
+local AOE_OPENER = { "SweepingStrikes", "Charge", "Cleave", "Avatar", "ColossusSmash", "Bladestorm" }
 local openerDone, combatStart = {}, nil
 local rendUntil, csUntil, bsUntil = 0, 0, 0
 local lastAnnounced
@@ -305,6 +310,10 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
         openerDone.Avatar = true
     elseif name == NAMES.SweepingStrikes then
         openerDone.SweepingStrikes = true
+    elseif name == NAMES.MortalStrike then
+        openerDone.MortalStrike = true
+    elseif name == NAMES.Charge then
+        openerDone.Charge = true
     end
 end)
 
@@ -889,8 +898,8 @@ function Warrior:Arms()
         if sweep and ready("SweepingStrikes") then return "SweepingStrikes" end
         if ready("Avatar") then return "Avatar" end                                                     -- 1
         if ready(csKey) then return csKey end                                                           -- 2
-        local hs = hsReady() if hs then return hs end                                                   -- 3
-        if bsOK and ready("Bladestorm") then return "Bladestorm" end                                    -- 4
+        local hs = hsReady() if hs then return hs end                                                   -- 3 / 4 Heroic Strike
+        if bsOK and ready("Bladestorm") then return "Bladestorm" end                                    -- (top players' logs)
         if csUp and ready("Demolish") then return "Demolish" end                                        -- (Colossus)
         if (rendLeft <= CFG.REND_REFRESH + shift or ff) and ready("MortalStrike") then return "MortalStrike" end -- 5
         if (sd or (rage ~= nil and rage > CFG.EXECUTE_RAGE)) and ready("Execute") then return "Execute" end -- 6
@@ -927,6 +936,7 @@ function Warrior:Arms()
     -- opener: the next step that's ready; steps not ready are skipped, steps you cast are done
     local key, list
     local hasTarget = bool(UnitExists("target")) == true and bool(UnitCanAttack("player", "target")) ~= false
+    local chargeInRange = bool(safe(C_Spell.IsSpellInRange, ids.Charge, "target")) == true
     local openerOn = CFG.OPENER and hasTarget and (not inCombat or (combatStart and now - combatStart <= CFG.OPENER_MAX))
     if openerOn then
         local steps = isAoe and AOE_OPENER or ST_OPENER
@@ -937,7 +947,8 @@ function Warrior:Arms()
         for i, step in ipairs(key and {} or steps) do
             if not openerDone[step] then
                 local k = (step == "ColossusSmash") and csKey or step
-                local skip = (step == "Cleave" and not isAoe and rendLeft > CFG.REND_CS_REFRESH + shift)
+                -- Charge: only while the target is in Charge range (not in melee, not too far)
+                local skip = (step == "Charge" and not chargeInRange)
                 if not skip then
                     if ready(k) then key, list = k, "opener " .. i .. "/" .. #steps break end
                     if not inCombat then break end         -- out of combat: only the first step
