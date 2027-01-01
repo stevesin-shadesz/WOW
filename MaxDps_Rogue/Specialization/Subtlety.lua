@@ -18,7 +18,8 @@ if not MaxDps then return end
 ]]
 
 local CFG = {
-    FINISH_CP           = 6,     -- finishers at this many combo points or more
+    FINISH_CP           = 7,     -- finishers at this many combo points or more (top 40 logs: 97-98% at 7);
+                                 -- your maximum if it's lower
     AOE_TARGETS         = 2,     -- Black Powder / Shuriken Storm at this many targets or more
     DANCE_POOL_ENERGY   = 70,    -- pool to this much energy before Shadow Dance (only when the game shows your energy)
     DANCE_POOL_MAX      = 2,     -- ...but never hold Shadow Dance longer than this (seconds)
@@ -50,31 +51,30 @@ local OPENER_STEPS = {   -- step 7 (Shadow Blades) = your burst macro
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.SubEncounter()
---   aoeAt = n : ignore the boss rules - normal rotation, AoE (with Black Powder) at n+ targets
--- The Blinding Vale: every boss uses the normal rotation (AoE with Black Powder at 2+ targets)
+--   aoeAt = n : at n+ targets the normal AoE rotation with Black Powder; below n the boss rules
+--               (single target alone; Shuriken Storm + Eviscerate / Coup de Grace with adds)
+-- Rules from the top 5 Subtlety logs of the season in each dungeon (40 runs, +24/+25). Bosses not listed:
+-- boss rules only (no Black Powder) - e.g. Rav'i, Nalorakk, Melidrussa, Charonus, Lightwarden Ruia, Ikuzz.
 local TRINITY = { aoeAt = 2, label = "Lightblossom Trinity" }
-local IKUZZ   = { aoeAt = 2, label = "Ikuzz the Light Hunter" }
-local RUIA    = { aoeAt = 2, label = "Lightwarden Ruia" }
-local ZIEKKET = { aoeAt = 2, label = "Ziekket" }
+local ZIEKETT = { aoeAt = 4, label = "Ziekett" }
 local DAZAR   = { aoeAt = 2, label = "King Dazar" }
-local COUNCIL = { aoeAt = 2, label = "The Council of Tribes" }
-local MELIDRUSSA = { aoeAt = 2, label = "Melidrussa Chillworn" }
+local COUNCIL = { aoeAt = 3, label = "The Council of Tribes" }
 local KYRAKKA = { aoeAt = 2, label = "Kyrakka and Erkhart Stormvein" }
 local ENCOUNTERS = {
     ["Lightblossom Trinity"] = TRINITY,
     -- the three bosses' own names (their boss frames), in case the encounter name doesn't come through
     ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
-    ["Ikuzz the Light Hunter"] = IKUZZ, ["Ikuzz"] = IKUZZ,
-    ["Lightwarden Ruia"] = RUIA, ["Lightwarden Ruya"] = RUIA,      -- some sites spell it "Ruya"
-    ["Ziekket"] = ZIEKKET,
-    -- Murder Row: AoE with Black Powder at 2+ targets
-    ["Kystia Manaheart"]   = { aoeAt = 2 },
-    ["Zaen Bladesorrow"]   = { aoeAt = 2 },
-    ["Lithiel Cinderfury"] = { aoeAt = 2 },
+    ["Ziekett"] = ZIEKETT, ["Ziekket"] = ZIEKETT,                  -- Black Powder at 4+ only
+    -- Murder Row: Black Powder at 4+ targets
+    ["Kystia Manaheart"]   = { aoeAt = 4 },
+    ["Zaen Bladesorrow"]   = { aoeAt = 4 },
+    ["Lithiel Cinderfury"] = { aoeAt = 4 },
+    -- Den of Nalorakk: Black Powder at 4+ targets
+    ["Sentinel of Winter"] = { aoeAt = 4 },
     -- Altar of Fangs: AoE with Black Powder at 2+ targets
     ["The Writhing Coil"]  = { aoeAt = 2 },
     ["Uncoiled Writhe"]    = { aoeAt = 2, label = "The Writhing Coil" },   -- its split adds' boss frames (backup)
-    -- Kings' Rest: AoE with Black Powder at 2+ targets
+    -- Kings' Rest: King Dazar at 2+, The Council of Tribes at 3+
     ["King Dazar"]            = DAZAR,
     ["Dazar, The First King"] = DAZAR,   -- encounter name
     ["T'zala"]                = DAZAR,   -- his raptor (boss frame backup)
@@ -82,9 +82,7 @@ local ENCOUNTERS = {
     ["Council of Tribes"]     = COUNCIL,
     -- the council members' own names (their boss frames), in case the encounter name doesn't come through
     ["Kula the Butcher"] = COUNCIL, ["Aka'ali the Conqueror"] = COUNCIL, ["Zanazal the Wise"] = COUNCIL,
-    -- Ruby Life Pools: AoE with Black Powder at 2+ targets
-    ["Melidrussa Chillworn"] = MELIDRUSSA,
-    ["Melidrussa Chillworm"] = MELIDRUSSA,   -- alternate spelling
+    -- Ruby Life Pools: AoE with Black Powder at 2+ targets (not Melidrussa: boss rules)
     ["Kokia Blazehoof"]      = { aoeAt = 2 },
     ["Kyrakka and Erkhart Stormvein"] = KYRAKKA,
     -- the two bosses' own names (their boss frames)
@@ -92,8 +90,6 @@ local ENCOUNTERS = {
     -- Temple of Sethraliss: AoE with Black Powder at 2+ targets
     ["Merektha"]             = { aoeAt = 2 },
     ["Avatar of Sethraliss"] = { aoeAt = 2 },
-    -- Voidscar Arena: AoE with Black Powder at 2+ targets
-    ["Charonus"]             = { aoeAt = 2 },
 }
 
 local SB = {
@@ -899,9 +895,11 @@ function Rogue:Subtlety()
     end
     stealthed = stealthed or inDance
     local stealthNoDance = stealthed and not inDance
-    local enough = cp and cp >= CFG.FINISH_CP
+    local cpMax = num(UnitPowerMax("player", Enum.PowerType.ComboPoints))
+    local finishAt = (cpMax and cpMax > 0) and math.min(CFG.FINISH_CP, cpMax) or CFG.FINISH_CP
+    local enough = cp and cp >= finishAt
 
-    -- cooldowns (glows): Goremaw's Bite first, Dance at 6+ CP, Blades and Secret Technique in Dance
+    -- cooldowns (glows): Goremaw's Bite first, Dance at 7 CP, Blades and Secret Technique in Dance
     local gbInfo = safe(C_Spell.GetSpellInfo, "Goremaw's Bite")
     local gb = (gbInfo and num(gbInfo.spellID)) or (known(SB.GoremawsBite) and SB.GoremawsBite) or SB.GoremawsBiteAlt
     local danceID  = idFor("Shadow Dance", SB.ShadowDance)
@@ -945,9 +943,9 @@ function Rogue:Subtlety()
     local bossMode = isBoss and CFG.BOSS_RULES
     local aoe, noBlackPowder
     local encRule, encRuleName = encounterRule()
-    if encRule and encRule.aoeAt then
-        bossMode = false              -- this boss has its own rule: normal rotation, AoE at aoeAt+ targets
-        aoe = targets >= encRule.aoeAt
+    if encRule and encRule.aoeAt and targets >= encRule.aoeAt then
+        bossMode = false              -- this boss's rule: normal AoE rotation with Black Powder at aoeAt+ targets
+        aoe = true
     elseif bossMode then
         targets = sureTargets         -- boss fights: only confirmed enemies, so a lone boss stays single target
         aoe = targets >= 2            -- boss + adds: AoE rotation, no Black Powder
@@ -1097,7 +1095,7 @@ function Rogue:Subtlety()
     -- Goremaw's Bite on cooldown (your top priority builder)
     elseif gbReady == true and known(gb) and usableIgnoringEnergy(gb) then
         spell = gb
-    -- Secret Technique during Shadow Dance at 6+ combo points, when the game says it's ready
+    -- Secret Technique during Shadow Dance at 7 combo points, when the game says it's ready
     elseif inDance and enough and stReady == true and known(stID) and usableIgnoringEnergy(stID) then
         spell = stID
     -- boss fights: Shiv right before Coup de Grace inside Shadow Dance (Secret Technique > Shiv > Coup de Grace)
