@@ -26,9 +26,9 @@ local CFG = {
     VB_FS_REFRESH        = 6,    -- single target: Voltaic Blaze when Flame Shock has <= this left (sec)
     FS_DURATION          = 18,   -- Flame Shock duration, for the backup timer
     ANCESTOR_DURATION    = 6,    -- backup Ancestor timer after Ancestral Swiftness (sec)
-    EB_MAX_TARGETS       = 4,    -- 4+ targets: Earthquake if any Ancestor is up, or more than this many targets (5+);
-                                 -- otherwise Elemental Blast. (3 targets: Earthquake with Ancestors, else
-                                 -- Elemental Blast. 2 targets: never Earthquake.)
+    EB_MAX_TARGETS       = 4,    -- trash: Elemental Blast up to this many targets, Earthquake above it (5+),
+                                 -- Ancestors or not (top 40 logs of the season). Boss rules (aoe4At) force
+                                 -- Earthquake from their target count.
     CL_MAELSTROM_PER_TGT = 4,    -- est. Maelstrom per Chain Lightning target (3-target overcap check)
     RANGE_SPELL          = "Lightning Bolt", -- enemies must be in range of this spell to count
     REQUIRE_IN_COMBAT    = true, -- skip enemies that aren't in combat (dummies always count)
@@ -46,7 +46,7 @@ local CFG = {
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.EleEncounter()
---   aoe4At = n : at n+ targets use the normal 4+ target rotation (Earthquake allowed);
+--   aoe4At = n : at n+ targets use the AoE rotation with Earthquake as the spender;
 --                fewer targets keep the boss rules (2-target rules at 2+, single target alone)
 local ENCOUNTERS = {
     ["The Writhing Coil"] = { aoe4At = 3 },   -- Altar of Fangs (top +24 logs: Earthquake from 3 targets)
@@ -54,6 +54,9 @@ local ENCOUNTERS = {
     ["Zaen Bladesorrow"]  = { aoe4At = 4 },   -- Murder Row
     ["Lithiel Cinderfury"] = { aoe4At = 4 },  -- Murder Row
     ["Avatar of Sethraliss"] = { aoe4At = 4 },  -- Temple of Sethraliss
+    ["Lightblossom Trinity"] = { aoe4At = 3 },  -- The Blinding Vale (top logs: Earthquake from 3 targets)
+    ["Ziekett"]              = { aoe4At = 5 },  -- The Blinding Vale (Earthquake at 5+ only)
+    ["Kystia Manaheart"]     = { aoe4At = 5 },  -- Murder Row (Earthquake at 5+ only)
     ["Nymrissa Wavecaller"]  = { aoe4At = 4 },  -- The Tidebound Grotto (lair)
     ["Nyrmissa Wavecaller"]  = { aoe4At = 4, label = "Nymrissa Wavecaller" },  -- alternate spelling
 }
@@ -829,11 +832,12 @@ function Shaman:Elemental()
         if vbReady() then return VB end
         return "LightningBolt"
     end
-    local function aoe4()
+    local function aoe4(forceEQ)      -- forceEQ: a boss rule says Earthquake at this target count
         local s = opener(); if s then return s end
         if vbReady() then return VB end
-        if not ancestorsUp and targets <= CFG.EB_MAX_TARGETS and ready("ElementalBlast") then return "ElementalBlast" end
-        if (ancestorsUp or targets > CFG.EB_MAX_TARGETS) and ready("Earthquake") then return "Earthquake" end
+        local eq = forceEQ or targets > CFG.EB_MAX_TARGETS
+        if not eq and ready("ElementalBlast") then return "ElementalBlast" end
+        if eq and ready("Earthquake") then return "Earthquake" end
         if buffUp("PurgingFlames") and ready("LavaBurst") and (lavaSurge or not moving) then return "LavaBurst" end
         if moving and lavaSurge and ready("LavaBurst") then return "LavaBurst" end
         return "ChainLightning"
@@ -847,8 +851,7 @@ function Shaman:Elemental()
                 or (maelstrom + targets * CFG.CL_MAELSTROM_PER_TGT <= maelstromMax)
             if noOvercap then return "ChainLightning" end
         end
-        if ancestorsUp and ready("Earthquake") then return "Earthquake" end
-        if not ancestorsUp and ready("ElementalBlast") then return "ElementalBlast" end
+        if ready("ElementalBlast") then return "ElementalBlast" end      -- 3 targets: Elemental Blast, not Earthquake
         if moving and lavaSurge and ready("LavaBurst") then return "LavaBurst" end
         return "ChainLightning"
     end
@@ -863,7 +866,7 @@ function Shaman:Elemental()
     local isBoss, bossSrc = bossFight()
     local key, branch
     local encRule, encRuleName = encounterRule()
-    if isBoss and encRule and encRule.aoe4At and targets >= encRule.aoe4At then key, branch = aoe4(), "4+"
+    if isBoss and encRule and encRule.aoe4At and targets >= encRule.aoe4At then key, branch = aoe4(true), "4+"
     elseif isBoss and CFG.BOSS_USES_2T and targets >= 2 then key, branch = aoe2(), "boss (2-target rules)"
     elseif isBoss and CFG.BOSS_USES_2T then key, branch = singleTarget(), "ST"
     elseif targets >= 4 then key, branch = aoe4(), "4+"
