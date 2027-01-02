@@ -6,7 +6,8 @@ if not MaxDps then return end
 --[[ Feral Druid for MaxDps_Druid (Midnight) - modified module.
      Replaces MaxDps_Druid\Specialization\Feral.lua. Turn OFF any Feral custom rotation.
 
-     * Main icon: the single target (1 target) or AoE (2+ targets) priority. Cooldowns (Tiger's Fury,
+     * Main icon: the single target or AoE priority (AoE at 2+ targets on trash,
+       4+ on bosses, per-boss rules below). Cooldowns (Tiger's Fury,
        Berserk, Convoke the Spirits, Feral Frenzy / Frantic Frenzy) are only suggested when the GAME
        says they're ready - never guessed. Priorities follow your guide: cooldowns, then finishers, then
        builders. Berserk waits for Tiger's Fury; Convoke needs Rip, Tiger's Fury and Berserk.
@@ -20,7 +21,8 @@ if not MaxDps then return end
 ]]
 
 local CFG = {
-    AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
+    AOE_TARGETS          = 2,    -- AoE priority at this many targets or more (trash)
+    BOSS_AOE_TARGETS     = 4,    -- bosses without a rule below: AoE priority at this many targets or more
     FINISH_CP            = 5,    -- finishers (Rip, Ferocious Bite, Primal Wrath) at this many combo points
     BITE_MIN_ENERGY      = 50,   -- Ferocious Bite needs this much energy (Druid of the Claw rotation)
     BUILD                = "auto", -- "auto" (from your hero talents), "dotc" (Mythic+) or "wildstalker" (raid)
@@ -61,8 +63,27 @@ local CFG = {
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.FeralEncounter()
 --   aoeAt = n           : AoE priority at n+ targets in this fight
 --   singleTarget = true : always the single target priority in this fight
+-- Dungeon rules from the top 5 Feral logs of the season in each dungeon (40 runs, +24/+25).
+local DAZAR   = { aoeAt = 2, label = "King Dazar" }
+local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }
 local ENCOUNTERS = {
     ["Ula'tek"] = { aoeAt = 3 },   -- stay on the boss with 1-2 adds; Swipe / Primal Wrath at 3+
+    -- AoE from 2 targets
+    ["King Dazar"] = DAZAR, ["Dazar, The First King"] = DAZAR, ["T'zala"] = DAZAR,
+    ["Atroxus"]              = { aoeAt = 2 },
+    ["Avatar of Sethraliss"] = { aoeAt = 2 },
+    -- AoE from 3 targets
+    ["Sentinel of Winter"]   = { aoeAt = 3 },
+    ["Kokia Blazehoof"]      = { aoeAt = 3 },
+    ["Merektha"]             = { aoeAt = 3 },
+    ["The Writhing Coil"]    = { aoeAt = 3 },
+    ["Uncoiled Writhe"]      = { aoeAt = 3, label = "The Writhing Coil" },
+    ["Lightblossom Trinity"] = TRINITY, ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
+    -- always single target
+    ["Rav'i"]                = { singleTarget = true },
+    ["Melidrussa Chillworn"] = { singleTarget = true }, ["Melidrussa Chillworm"] = { singleTarget = true, label = "Melidrussa Chillworn" },
+    ["Mchimba the Embalmer"] = { singleTarget = true }, ["Mchimba"] = { singleTarget = true, label = "Mchimba the Embalmer" },
+    -- every other boss: AoE at CFG.BOSS_AOE_TARGETS (4+)
 }
 
 local NAMES = {
@@ -1122,6 +1143,7 @@ function Druid:Feral()
     local isAoe
     if rule and rule.singleTarget then isAoe = false
     elseif rule and rule.aoeAt then isAoe = targets >= rule.aoeAt
+    elseif isBoss then isAoe = targets >= CFG.BOSS_AOE_TARGETS
     else isAoe = targets >= CFG.AOE_TARGETS end
 
     local key, list
