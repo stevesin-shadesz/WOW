@@ -12,8 +12,12 @@ if not MaxDps then return end
      * Main icon: the single target (1 target) or AoE (2+ targets) priority. Cooldowns (Red Moon,
        Mangle, Thrash) are only suggested when the GAME says they're ready - never guessed.
      * Not in Bear Form: Bear Form is suggested first.
-     * Defensives (Ironfur, Frenzied Regeneration, Barkskin, ...) and Incarnation keep MaxDps's
-       normal glows on your bars; the main icon is the damage priority.
+     * Ironfur: shown first on the main icon (in combat) whenever you have the Rage for it - the top
+       Guardians of the season cast it as soon as they reach 40 Rage. IRONFUR = false turns this off.
+     * Other defensives (Frenzied Regeneration, Barkskin, ...) and Incarnation keep MaxDps's normal
+       glows on your bars.
+     * From the top 5 Guardian logs of the season in each dungeon (40 runs): Lunar Beam on cooldown,
+       Moonfire as the filler (they almost never Swipe), and no Maul (Rage goes into Ironfur).
      * Buffs in combat: put Galactic Guardian in Blizzard's Cooldown Manager (Tracked Buffs).
        Moonfire and Thrash on the target are read from the target when the game allows,
        otherwise from your own casts.
@@ -30,7 +34,10 @@ local CFG = {
     THRASH_MAX_STACKS    = 5,    -- for the backup stack count
     THRASH_REFRESH       = 4,    -- ... and re-apply it with this many seconds or less left
     THRASH_DURATION      = 15,   -- Thrash duration, for the backup timer
-    IRONFUR_RESERVE      = 40,   -- Maul only if this much Rage is left over after it (kept for Ironfur); 0 = off
+    IRONFUR              = true, -- main icon: Ironfur (in combat) whenever you have the Rage for it
+    IRONFUR_COST_FALLBACK = 40,  -- Ironfur's Rage cost when the game doesn't report it
+    MAUL                 = false, -- suggest Maul at all (top Guardians almost never Maul; Rage goes to Ironfur)
+    IRONFUR_RESERVE      = 40,   -- with MAUL = true: Maul only if this much Rage is left over after it; 0 = off
     MAUL_COST_FALLBACK   = 40,   -- Maul's Rage cost when the game doesn't report it
     SUGGEST_BEAR_FORM    = true, -- suggest Bear Form when you're not in it
     RANGE_SPELL          = "Skull Bash", -- enemies must be in range of this spell to count (13 yd)
@@ -52,19 +59,19 @@ local ENCOUNTERS = {
 
 local NAMES = {
     Moonfire = "Moonfire", Thrash = "Thrash", RedMoon = "Red Moon", Mangle = "Mangle", Maul = "Maul",
-    Swipe = "Swipe", BearForm = "Bear Form",
+    Swipe = "Swipe", BearForm = "Bear Form", LunarBeam = "Lunar Beam", Ironfur = "Ironfur",
 }
 local FALLBACK_ID = {
     Moonfire = 8921, Thrash = 77758, RedMoon = 1252871, Mangle = 33917, Maul = 6807, Swipe = 213771,
-    BearForm = 5487,
+    BearForm = 5487, LunarBeam = 204066, Ironfur = 192081,
 }
 local AURAS = { GalacticGuardian = "Galactic Guardian" }
 -- cooldowns this file handles itself: the generic "offensive cooldowns" glow skips them
-local managedNames = { ["Red Moon"] = true }
+local managedNames = { ["Red Moon"] = true, ["Lunar Beam"] = true }
 -- spells with a cooldown: only suggested when the game says they're ready
-local COOLDOWNS = { RedMoon = true, Mangle = true, Thrash = true }
+local COOLDOWNS = { RedMoon = true, Mangle = true, Thrash = true, LunarBeam = true }
 -- spells that need the Rage now
-local RAGE = { Maul = true }
+local RAGE = { Maul = true, Ironfur = true }
 
 local GetItemCooldown = C_Item.GetItemCooldown
 local usedTrinkets = {}
@@ -745,7 +752,25 @@ function Druid:Guardian()
             end
         end
     end
+    local ironfurCost = CFG.IRONFUR_COST_FALLBACK
+    do
+        local costs = safe(C_Spell.GetSpellPowerCost, ids.Ironfur)
+        if type(costs) == "table" then
+            for _, c in ipairs(costs) do
+                local amt = num(c.cost)
+                if amt and amt > 0 then ironfurCost = amt break end
+            end
+        end
+    end
+    -- Ironfur (off the global cooldown): whenever you have the Rage, in combat
+    local function ironfurOk()
+        if not CFG.IRONFUR or not inCombat then return false end
+        if not ready("Ironfur") then return false end
+        if rage ~= nil and rage < ironfurCost then return false end
+        return true
+    end
     local function maulOk()
+        if not CFG.MAUL then return false end
         if not ready("Maul") then return false end
         if (CFG.IRONFUR_RESERVE or 0) <= 0 or rage == nil then return true end
         return rage >= maulCost + CFG.IRONFUR_RESERVE
@@ -755,19 +780,21 @@ function Druid:Guardian()
         if mfNeeded and ready("Moonfire") then return "Moonfire" end               -- 1
         if thrashNeeded and ready("Thrash") then return "Thrash" end               -- 2
         if ready("RedMoon") then return "RedMoon" end                              -- 3
+        if ready("LunarBeam") then return "LunarBeam" end                          -- 3
         if ready("Mangle") then return "Mangle" end                                -- 4
         if ready("Thrash") then return "Thrash" end                                -- 5
-        if maulOk() then return "Maul" end                                         -- 6
-        if gg and ready("Moonfire") then return "Moonfire" end                     -- 7
+        if maulOk() then return "Maul" end                                         -- 6 (MAUL = true only)
+        if ready("Moonfire") then return "Moonfire" end                            -- 7 filler (top logs)
         if ready("Swipe") then return "Swipe" end                                  -- 8
     end
     local function aoe()
         if mfNeeded and ready("Moonfire") then return "Moonfire" end               -- 1
         if thrashNeeded and ready("Thrash") then return "Thrash" end               -- 2
+        if ready("LunarBeam") then return "LunarBeam" end                          -- 3
         if ready("Mangle") then return "Mangle" end                                -- 3
         if ready("Thrash") then return "Thrash" end                                -- 4
-        if maulOk() then return "Maul" end                                         -- 5
-        if gg and ready("Moonfire") then return "Moonfire" end                     -- 6
+        if maulOk() then return "Maul" end                                         -- 5 (MAUL = true only)
+        if ready("Moonfire") then return "Moonfire" end                            -- 6 filler (top logs)
         if ready("Swipe") then return "Swipe" end                                  -- 7
     end
 
@@ -782,6 +809,8 @@ function Druid:Guardian()
     local key, list
     if CFG.SUGGEST_BEAR_FORM and not inBear and have("BearForm") then
         key, list = "BearForm", "not in Bear Form"
+    elseif ironfurOk() then
+        key, list = "Ironfur", "Ironfur (Rage available)"
     elseif isAoe then
         key, list = aoe(), "AoE"
     else
