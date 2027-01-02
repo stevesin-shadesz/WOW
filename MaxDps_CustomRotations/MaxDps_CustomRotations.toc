@@ -14,4 +14,5 @@ Rotations\Paladin_Retribution.lua
 Rotations\Druid_Guardian.lua
 Rotations\Druid_Feral.lua
 Rotations\Warrior_Arms.lua
+Rotations\Warrior_Fury.lua
 Rotations\DemonHunter_Havoc.lua

@@ -18,6 +18,7 @@ SPECS = [  # (class, spec function, source file)
     ("Druid", "Guardian", "MaxDps_Druid/Specialization/Guardian.lua"),
     ("Druid", "Feral", "MaxDps_Druid/Specialization/Feral.lua"),
     ("Warrior", "Arms", "MaxDps_Warrior/Specialization/Arms.lua"),
+    ("Warrior", "Fury", "MaxDps_Warrior/Specialization/Fury.lua"),
     ("DemonHunter", "Havoc", "MaxDps_DemonHunter/Specialization/Havoc.lua"),
 ]
 
@@ -51,7 +52,7 @@ local SPEC_FN = {
     Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
     Paladin = { [3] = "Retribution" },
     Druid   = { [2] = "Feral", [3] = "Guardian" },
-    Warrior = { [1] = "Arms" },
+    Warrior = { [1] = "Arms", [2] = "Fury" },
     DemonHunter = { [1] = "Havoc" },
 }
 

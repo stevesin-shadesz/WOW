@@ -18,7 +18,7 @@ local SPEC_FN = {
     Hunter  = { [1] = "BeastMastery", [2] = "Marksmanship" },
     Paladin = { [3] = "Retribution" },
     Druid   = { [2] = "Feral", [3] = "Guardian" },
-    Warrior = { [1] = "Arms" },
+    Warrior = { [1] = "Arms", [2] = "Fury" },
     DemonHunter = { [1] = "Havoc" },
 }
 
