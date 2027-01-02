@@ -38,6 +38,7 @@ local CFG = {
     FORCE_MODE           = nil,  -- "st" / "cleave" / "trick" forces a list
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when the priority list changes (and at the start of each fight)
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
 }
 
 local NAMES = {
@@ -781,6 +782,7 @@ function Hunter:Marksmanship()
     if bossAt and not CFG.FORCE_MODE then modeText = modeText .. " (" .. bossName .. ": AoE at " .. bossAt .. "+)" end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, modeText) end   -- yellow text on screen too
         lastAnnounced = modeText
     end
 

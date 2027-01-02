@@ -57,6 +57,7 @@ local CFG = {
     FRENZY_COOLDOWN      = 45,    -- same for Feral / Frantic Frenzy
     SHOW_POOL_TARGET     = false, -- pooling energy: false = empty icon until it's ready, true = show the ability you're pooling for
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -1194,6 +1195,7 @@ function Druid:Feral()
     if ruleName then modeText = ruleName .. ": " .. modeText end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, modeText) end   -- yellow text on screen too
         lastAnnounced = modeText
     end
 

@@ -55,6 +55,7 @@ local CFG = {
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
 }
 -- Per-boss AoE threshold (from the top 5 Assassination logs of the season in each dungeon, 40 runs).
 -- Key = encounter name or a boss's name (spaces, capitals and punctuation don't matter).
@@ -913,6 +914,7 @@ function Rogue:Assassination()
     local mode = (aoe and "AoE" or "Single target") .. (isBoss and (" (boss" .. (ruleLabel and (": " .. ruleLabel) or "") .. ", AoE at " .. aoeAt .. "+)") or "")
     if CFG.ANNOUNCE_SWITCH and inCombat and mode ~= lastAnnounced then
         out(mode .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, mode) end   -- yellow text on screen too
         lastAnnounced = mode
     end
     -- new enemies joined: spread bleeds again with Crimson Tempest

@@ -39,6 +39,7 @@ local CFG = {
                                  -- resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH     = true,  -- chat line when switching single target / AoE
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
     OPENER              = true,  -- from Stealth (single target and AoE): your opener (below), then the normal rotation
     OPENER_MAX_TIME     = 25,    -- opener gives up after this many seconds of combat
 }
@@ -961,6 +962,7 @@ function Rogue:Subtlety()
     if encRule then mode = encRuleName .. ": " .. mode end
     if CFG.ANNOUNCE_SWITCH and InCombatLockdown() and mode ~= lastAoe then
         out(mode .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, mode) end   -- yellow text on screen too
         lastAoe = mode
     end
     dbg.boss, dbg.bossSrc = isBoss, bossSrc

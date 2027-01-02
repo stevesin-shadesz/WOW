@@ -40,6 +40,7 @@ local CFG = {
                                  -- resets when combat ends, like a forced target count
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when switching between 1 / 2 / 3 / 4+ targets
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
     LB_MAX_IN_A_ROW      = 1,    -- Lava Burst at most this many times in a row (all rotations), unless Lava Surge procs
                                  -- (top +24 logs: almost never two in a row)
 }
@@ -882,6 +883,7 @@ function Shaman:Elemental()
     if isBoss and encRule then modeText = encRuleName .. ": " .. modeText end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, modeText) end   -- yellow text on screen too
         lastAnnounced = modeText
     end
 

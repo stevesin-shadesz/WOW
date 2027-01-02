@@ -43,6 +43,7 @@ local CFG = {
     FORCE_BOSS           = nil,  -- true / false forces boss or trash; resets when combat ends
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes (and at the start of each fight)
+    SCREEN_SWITCH        = true, -- also show those switches as yellow text on screen (like the toggle macro)
 }
 
 -- Per-boss rules (dungeon or raid). Key = encounter name, or the name of one of the bosses
@@ -923,6 +924,7 @@ function DemonHunter:Devourer()
     if ruleName then modeText = ruleName .. ": " .. modeText end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
+        if CFG.SCREEN_SWITCH ~= false then pcall(toggleScreenText, modeText) end   -- yellow text on screen too
         lastAnnounced = modeText
     end
 
