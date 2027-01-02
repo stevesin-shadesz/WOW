@@ -6,7 +6,8 @@ if not MaxDps then return end
 --[[ Retribution Paladin for MaxDps_Paladin (Midnight) - modified module.
      Replaces MaxDps_Paladin\Specialization\Retribution.lua. Turn OFF any Retribution custom rotation.
 
-     * Main icon: the opener, then the single target (1 target) or AoE (2+ targets) priority.
+     * Main icon: the opener, then the single target or AoE priority (AoE at 2+ targets on trash,
+       4+ on bosses, per-boss rules below).
        Cooldowns (Avenging Wrath, Execution Sentence, Wake of Ashes, Divine Toll, Blade of Justice,
        Hammer of Wrath, Judgment) are only suggested when the GAME says they're ready - never guessed.
      * Opener: Blade of Justice > Avenging Wrath > Execution Sentence > Wake of Ashes > Final Verdict >
@@ -20,7 +21,8 @@ if not MaxDps then return end
 ]]
 
 local CFG = {
-    AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
+    AOE_TARGETS          = 2,    -- AoE priority at this many targets or more (trash)
+    BOSS_AOE_TARGETS     = 4,    -- bosses without a rule below: AoE priority at this many targets or more
     JUDGMENT_CD          = 12,   -- Judgment base cooldown (seconds) for the backup timer, before haste
     OPENER               = true, -- play the opener at the start of each fight
     OPENER_MAX           = 15,   -- the opener ends this many seconds into combat at the latest
@@ -41,7 +43,24 @@ local CFG = {
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.RetEncounter()
 --   aoeAt = n        : AoE priority at n+ targets in this fight
 --   singleTarget = true : always the single target priority in this fight
+-- Rules from the top 5 Retribution logs of the season in each dungeon (40 runs, +24/+25).
+local DAZAR   = { aoeAt = 2, label = "King Dazar" }
+local TRINITY = { aoeAt = 2, label = "Lightblossom Trinity" }
+local ADDERIS = { singleTarget = true, label = "Adderis and Aspix" }
 local ENCOUNTERS = {
+    -- AoE (Divine Storm) from 2 targets
+    ["King Dazar"] = DAZAR, ["Dazar, The First King"] = DAZAR, ["T'zala"] = DAZAR,
+    ["Kokia Blazehoof"]      = { aoeAt = 2 },
+    ["Avatar of Sethraliss"] = { aoeAt = 2 },
+    ["Merektha"]             = { aoeAt = 2 },
+    ["Lightblossom Trinity"] = TRINITY, ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
+    -- always single target (Final Verdict)
+    ["Rav'i"]                = { singleTarget = true },
+    ["Nalorakk"]             = { singleTarget = true },
+    ["The Golden Serpent"]   = { singleTarget = true }, ["Golden Serpent"] = { singleTarget = true, label = "The Golden Serpent" },
+    ["Kystia Manaheart"]     = { singleTarget = true },
+    ["Melidrussa Chillworn"] = { singleTarget = true }, ["Melidrussa Chillworm"] = { singleTarget = true, label = "Melidrussa Chillworn" },
+    ["Adderis and Aspix"] = ADDERIS, ["Adderis"] = ADDERIS, ["Aspix"] = ADDERIS,
 }
 
 local NAMES = {
@@ -800,6 +819,7 @@ function Paladin:Retribution()
     local isAoe
     if rule and rule.singleTarget then isAoe = false
     elseif rule and rule.aoeAt then isAoe = targets >= rule.aoeAt
+    elseif isBoss then isAoe = targets >= CFG.BOSS_AOE_TARGETS
     else isAoe = targets >= CFG.AOE_TARGETS end
 
     -- opener: the next step, if it's ready; steps that aren't ready are skipped
