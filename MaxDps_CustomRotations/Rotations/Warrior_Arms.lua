@@ -10,7 +10,7 @@ if not MaxDps then return end
      Built from the Icy Veins Arms guide (patch 12.1.7) and two +24 Mythic+ logs of top Slayer Arms Warriors.
 
      * Main icon: the opener, then the single target (1-2 targets), execute (target under 35%)
-       or AoE (3+ targets) priority. Cooldowns are only suggested when the GAME says they're ready.
+       or AoE (3+ targets on trash, 4+ on bosses, per-boss rules below) priority. Cooldowns are only suggested when the GAME says they're ready.
      * Single target: Cleave to put Rend back up (under 10s with Colossus Smash ready) > Avatar >
        Colossus Smash > Execute with 2 Sudden Death stacks > Execute to stack Imminent Demise before
        Bladestorm > Bladestorm in Colossus Smash > Heroic Strike > Mortal Strike > Execute with Sudden Death >
@@ -39,7 +39,8 @@ if not MaxDps then return end
 ]]
 
 local CFG = {
-    AOE_TARGETS          = 3,    -- AoE (Cleave) priority at this many targets or more
+    AOE_TARGETS          = 3,    -- AoE (Cleave) priority at this many targets or more (trash)
+    BOSS_AOE_TARGETS     = 4,    -- bosses without a rule below: AoE priority at this many targets or more
     SWEEPING_TARGETS     = 2,    -- Sweeping Strikes on cooldown at this many targets or more
     EXECUTE_PCT          = 35,   -- execute phase below this target health (Massacre)
     EXECUTE_RAGE         = 40,   -- execute phase: Execute without Sudden Death above this much rage
@@ -66,7 +67,25 @@ local CFG = {
 -- (spaces, capitals and punctuation don't matter). Check names in a fight: /run MaxDps.ArmsEncounter()
 --   aoeAt = n        : AoE priority at n+ targets in this fight
 --   singleTarget = true : always the single target priority in this fight
+-- Rules from the top 5 Arms logs of the season in each dungeon (37 runs, +24/+25).
+-- Bosses not listed: AoE at CFG.BOSS_AOE_TARGETS (4+). These go AoE from 3 targets, like trash:
+local COIL    = { aoeAt = 3, label = "The Writhing Coil" }
+local DAZAR   = { aoeAt = 3, label = "King Dazar" }
+local COUNCIL = { aoeAt = 3, label = "The Council of Tribes" }
+local TRINITY = { aoeAt = 3, label = "Lightblossom Trinity" }
+local RUIA    = { aoeAt = 3, label = "Lightwarden Ruia" }
 local ENCOUNTERS = {
+    ["The Writhing Coil"] = COIL, ["Uncoiled Writhe"] = COIL,
+    ["The Hoardmonger"] = { aoeAt = 3 }, ["Hoardmonger"] = { aoeAt = 3, label = "The Hoardmonger" },
+    ["Mchimba the Embalmer"] = { aoeAt = 3 }, ["Mchimba"] = { aoeAt = 3, label = "Mchimba the Embalmer" },
+    ["The Council of Tribes"] = COUNCIL, ["Council of Tribes"] = COUNCIL,
+    ["Kula the Butcher"] = COUNCIL, ["Aka'ali the Conqueror"] = COUNCIL, ["Zanazal the Wise"] = COUNCIL,
+    ["King Dazar"] = DAZAR, ["Dazar, The First King"] = DAZAR, ["T'zala"] = DAZAR,
+    ["Zaen Bladesorrow"] = { aoeAt = 3 },
+    ["Merektha"] = { aoeAt = 3 },
+    ["Lightblossom Trinity"] = TRINITY, ["Meittik"] = TRINITY, ["Lekshi"] = TRINITY, ["Kezkitt"] = TRINITY,
+    ["Lightwarden Ruia"] = RUIA, ["Lightwarden Ruya"] = RUIA,
+    ["Taz'Rah"] = { aoeAt = 3 },
 }
 
 local NAMES = {
@@ -930,6 +949,7 @@ function Warrior:Arms()
     local isAoe
     if rule and rule.singleTarget then isAoe = false
     elseif rule and rule.aoeAt then isAoe = targets >= rule.aoeAt
+    elseif isBoss then isAoe = targets >= CFG.BOSS_AOE_TARGETS
     else isAoe = targets >= CFG.AOE_TARGETS end
     local sweep = targets >= CFG.SWEEPING_TARGETS and not (rule and rule.singleTarget)
 
