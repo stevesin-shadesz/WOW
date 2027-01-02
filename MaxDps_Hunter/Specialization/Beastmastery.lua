@@ -30,8 +30,9 @@ local CFG = {
     KC_BANK_BW           = 3,    -- bank a Kill Command charge if Bestial Wrath is ready within this many seconds
     KC_BANK_HOWL         = 4,    -- ... or Howl of the Pack Leader within this many seconds
     BEAST_CLEAVE_DURATION = 6,   -- backup Beast Cleave timer from your Wild Thrash casts (the buff's own time is used when readable)
-    WT_AFTER_BW          = 3,
-    KC_ANY_AT            = 4,    -- AoE: Kill Command on cooldown at this many targets or more (no Nature's Ally needed)    -- AoE: "Wild Thrash right after Bestial Wrath" within this many seconds of casting it
+    WT_AFTER_BW          = 3,    -- AoE: "Wild Thrash right after Bestial Wrath" within this many seconds of casting it
+    KC_ANY_AT            = 3,    -- AoE: Kill Command on cooldown at this many targets or more (no Nature's Ally needed)
+                                 -- (top 40 season logs: Kill Command on cooldown at every target count)
     COBRA_FANG_PACK      = 3,    -- Cobra Shot ahead of Barbed Shot at this many Cobra Fang stacks (Pack Leader)
     COBRA_FANG_DARK      = 4,    -- ... (Dark Ranger, or no hero talent found)
     HERO                 = nil,  -- nil = detect; "pack" or "dark" forces it
