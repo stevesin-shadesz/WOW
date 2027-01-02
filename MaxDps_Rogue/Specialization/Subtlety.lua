@@ -214,12 +214,18 @@ end
 ---------------------------------------------------------------------------
 local countHistory, unitLog = {}, {}
 local plateUnits = {}   -- nameplate unit tokens from NAME_PLATE events
+local deathPending, lastDeadCount = false, 0   -- mob deaths: skip the smoothing window
 local plateWatch = CreateFrame("Frame")
 plateWatch:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 plateWatch:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 plateWatch:SetScript("OnEvent", function(_, event, unit)
     local u = str(unit)
     if u then plateUnits[u] = (event == "NAME_PLATE_UNIT_ADDED") or nil end
+    if u and event == "NAME_PLATE_UNIT_REMOVED" then
+        -- the plate of a mob that just died: drop the target count right away (see rawCountTargets)
+        local hp = num(UnitHealth(u))
+        if bool(UnitIsDead(u)) == true or (hp ~= nil and hp <= 0) then deathPending = true end
+    end
 end)
 local strictHistory = {}
 local function smoothCount(n, now, hist)
@@ -241,6 +247,7 @@ local function rawCountTargets()
     if CFG.FORCE_TARGETS then return CFG.FORCE_TARGETS, CFG.FORCE_TARGETS end
     wipe(unitLog)
     local n, bosses, sure = 0, 0, 0
+    local deadN = 0
     local units = {}
     for u in pairs(plateUnits) do units[u] = true end
     local plates = (C_NamePlate and C_NamePlate.GetNamePlates and safe(C_NamePlate.GetNamePlates)) or {}
@@ -269,6 +276,7 @@ local function rawCountTargets()
                 engaged = false
             end
             local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
+            if dead == true and attackable ~= false then deadN = deadN + 1 end
             if counted then n = n + 1 end
             -- "sure" count for boss fights: only enemies the game CONFIRMS are attackable, alive,
             -- in range and in combat (unknown answers don't count)
@@ -286,6 +294,12 @@ local function rawCountTargets()
         local bu = "boss" .. i
         if bool(UnitExists(bu)) == true and bool(UnitCanAttack("player", bu)) ~= false then bosses = bosses + 1 end
     end
+    -- a counted mob just died: the count drops now instead of waiting out COUNT_SMOOTH
+    if deathPending or deadN > lastDeadCount then
+        wipe(countHistory)
+        wipe(strictHistory)
+    end
+    deathPending, lastDeadCount = false, deadN
     local now = GetTime()
     return smoothCount(math.max(n, bosses, 1), now), smoothCount(math.max(sure, 1), now, strictHistory)
 end

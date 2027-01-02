@@ -302,12 +302,18 @@ end
 -- target counting (nameplates, range, in combat, damaged; dummies always count)
 ---------------------------------------------------------------------------
 local countHistory, unitLog, plateUnits = {}, {}, {}
+local deathPending, lastDeadCount = false, 0   -- mob deaths: skip the smoothing window
 local plateWatch = CreateFrame("Frame")
 plateWatch:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 plateWatch:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 plateWatch:SetScript("OnEvent", function(_, event, unit)
     local u = str(unit)
     if u then plateUnits[u] = (event == "NAME_PLATE_UNIT_ADDED") or nil end
+    if u and event == "NAME_PLATE_UNIT_REMOVED" then
+        -- the plate of a mob that just died: drop the target count right away (see rawCountTargets)
+        local hp = num(UnitHealth(u))
+        if bool(UnitIsDead(u)) == true or (hp ~= nil and hp <= 0) then deathPending = true end
+    end
 end)
 
 local function smoothCount(n, now)
@@ -338,6 +344,7 @@ local function rawCountTargets()
         if bool(UnitExists(u)) == true then units[u] = true end
     end
     local n, bosses = 0, 0
+    local deadN = 0
     for u in pairs(units) do
         if bool(UnitExists(u)) ~= false then
             local attackable = bool(UnitCanAttack("player", u))
@@ -357,6 +364,7 @@ local function rawCountTargets()
             -- single-target dummies (e.g. in Silvermoon) would otherwise switch you to AoE
             if dummy and not isTarget and not uname:find("Cleave") then engaged = false end
             local counted = attackable ~= false and dead ~= true and inRange ~= false and engaged
+            if dead == true and attackable ~= false then deadN = deadN + 1 end
             if counted then n = n + 1 end
             unitLog[#unitLog + 1] = string.format("%s %s: counted=%s inCombat=%s inRange=%s hp=%s/%s",
                 u, uname or "?", tostring(counted), tostring(fighting), tostring(inRange), tostring(hp), tostring(hpMax))
@@ -367,6 +375,11 @@ local function rawCountTargets()
         local bu = "boss" .. i
         if bool(UnitExists(bu)) == true and bool(UnitCanAttack("player", bu)) ~= false then bosses = bosses + 1 end
     end
+    -- a counted mob just died: the count drops now instead of waiting out COUNT_SMOOTH
+    if deathPending or deadN > lastDeadCount then
+        wipe(countHistory)
+    end
+    deathPending, lastDeadCount = false, deadN
     return smoothCount(math.max(n, bosses, 1), GetTime())
 end
 
