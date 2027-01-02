@@ -593,6 +593,36 @@ end
 ---------------------------------------------------------------------------
 -- rotation
 ---------------------------------------------------------------------------
+-- Per-boss rule (from the top 5 Marksmanship logs of the season in each dungeon, 40 runs): on these
+-- bosses top players stay single target until 4+ targets. Other bosses and trash: the normal lists.
+-- Key = encounter name or boss name (spaces, capitals and punctuation don't matter).
+local BOSS_AOE_AT = {
+    ["Lithiel Cinderfury"] = 4,
+    ["Ikuzz the Light Hunter"] = 4, ["Ikuzz"] = 4,
+    ["The Golden Serpent"] = 4, ["Golden Serpent"] = 4,
+}
+local function bossNorm(n) return n and n:lower():gsub("[^%a]", "") or nil end
+local BOSS_AOE_NORM = {}
+for k, v in pairs(BOSS_AOE_AT) do BOSS_AOE_NORM[bossNorm(k)] = { at = v, name = k } end
+local mmEncName
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("ENCOUNTER_START")
+    w:RegisterEvent("ENCOUNTER_END")
+    w:SetScript("OnEvent", function(_, event, _, name)
+        if event == "ENCOUNTER_START" then mmEncName = str(name) else mmEncName = nil end
+    end)
+end
+local function bossAoeRule()
+    local e = mmEncName and BOSS_AOE_NORM[bossNorm(mmEncName)]
+    if e then return e.at, e.name end
+    for i = 1, 8 do
+        local n = str(safe(UnitName, "boss" .. i))
+        e = n and BOSS_AOE_NORM[bossNorm(n)]
+        if e then return e.at, e.name end
+    end
+end
+
 function Hunter:Marksmanship()
     MaxDps.customRotationEabled = true   -- always this rotation, never Blizzard's suggestion
     standardGlows(self)
@@ -724,9 +754,12 @@ function Hunter:Marksmanship()
 
     -- which list
     local mode = CFG.FORCE_MODE
+    local bossAt, bossName = bossAoeRule()
     if not mode then
-        if trickTalent and targets >= CFG.TRICKSHOTS_TARGETS then mode = "trick"
-        elseif targets >= CFG.CLEAVE_TARGETS and (hydra or targets >= CFG.TRICKSHOTS_TARGETS) then mode = "cleave"
+        local t = targets
+        if bossAt and t < bossAt then t = 1 end   -- boss rule: single target below its count
+        if trickTalent and t >= CFG.TRICKSHOTS_TARGETS then mode = "trick"
+        elseif t >= CFG.CLEAVE_TARGETS and (hydra or t >= CFG.TRICKSHOTS_TARGETS) then mode = "cleave"
         else mode = "st" end
     end
 
@@ -748,6 +781,7 @@ function Hunter:Marksmanship()
     local modeText = (mode == "trick" and "AoE - Trick Shots") or (mode == "cleave" and "Cleave - Multi-Shot")
         or "Single target"
     if CFG.FORCE_MODE then modeText = modeText .. " (forced)" end
+    if bossAt and not CFG.FORCE_MODE then modeText = modeText .. " (" .. bossName .. ": AoE at " .. bossAt .. "+)" end
     if CFG.ANNOUNCE_SWITCH and inCombat and modeText ~= lastAnnounced then
         out(modeText .. " (targets=" .. targets .. ")")
         lastAnnounced = modeText
