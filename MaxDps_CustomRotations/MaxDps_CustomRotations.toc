@@ -16,3 +16,4 @@ Rotations\Druid_Feral.lua
 Rotations\Warrior_Arms.lua
 Rotations\Warrior_Fury.lua
 Rotations\DemonHunter_Havoc.lua
+Rotations\DemonHunter_Devourer.lua

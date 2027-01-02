@@ -20,6 +20,7 @@ SPECS = [  # (class, spec function, source file)
     ("Warrior", "Arms", "MaxDps_Warrior/Specialization/Arms.lua"),
     ("Warrior", "Fury", "MaxDps_Warrior/Specialization/Fury.lua"),
     ("DemonHunter", "Havoc", "MaxDps_DemonHunter/Specialization/Havoc.lua"),
+    ("DemonHunter", "Devourer", "MaxDps_DemonHunter/Specialization/Devourer.lua"),
 ]
 
 TOC = """## Interface: 120105
@@ -53,7 +54,7 @@ local SPEC_FN = {
     Paladin = { [3] = "Retribution" },
     Druid   = { [2] = "Feral", [3] = "Guardian" },
     Warrior = { [1] = "Arms", [2] = "Fury" },
-    DemonHunter = { [1] = "Havoc" },
+    DemonHunter = { [1] = "Havoc", [3] = "Devourer" },
 }
 
 -- messages go to the chat tab named CHAT_TAB (any letter case); without that tab, to the main chat window
