@@ -9,10 +9,11 @@ if not MaxDps then return end
 --[[ Assassination Rogue (Fatebound) for MaxDps_Rogue (Midnight) - custom module, from your guide.
 
      * Main icon, single target: Garrote (from stealth / Improved Garrote, Vanish before Deathmark),
-       Rupture at 5+ CP, Deathmark, Kingsbane synced with Deathmark, Envenom at 5+ CP, Shiv,
+       Rupture at 7 CP, Deathmark, Kingsbane synced with Deathmark, Envenom at 7 CP, Shiv,
        Thistle Tea when low on energy, Ambush when usable, Mutilate.
-     * AoE (2+ targets): Garrote (twice from stealth), Rupture at 5+ CP, Crimson Tempest to spread
-       bleeds, Deathmark, Kingsbane, Vanish to re-apply Improved Garrote, Envenom at 5+ CP,
+     * AoE (2+ targets on trash, 3+ on bosses, per-boss rules below): Garrote (twice from stealth),
+       Rupture at 7 CP, Crimson Tempest to spread bleeds (every time it's ready at 5+ targets),
+       Deathmark, Kingsbane, Vanish to re-apply Improved Garrote, Envenom at 7 CP,
        Thistle Tea, Fan of Knives.
      * Out of combat: Deadly Poison / Amplifying Poison if missing.
      * Cooldowns are only suggested when the GAME says they're ready - never guessed.
@@ -27,7 +28,10 @@ if not MaxDps then return end
 
 local CFG = {
     AOE_TARGETS          = 2,    -- AoE priority at this many targets or more
-    FINISH_CP            = 5,    -- finishers (Rupture, Envenom) at this many combo points or more
+    FINISH_CP            = 7,    -- finishers (Rupture, Envenom) at this many combo points or more
+                                 -- (top 40 season logs: ~70% at 7); your maximum if it's lower
+    BOSS_AOE_TARGETS     = 3,    -- bosses: AoE priority from this many targets (unless the boss has a rule below)
+    CT_SPAM_TARGETS      = 5,    -- AoE: Crimson Tempest whenever ready (before Fan of Knives) at this many targets
     GARROTE_PANDEMIC     = 5.4,  -- "Garrote in pandemic": this many seconds or less left
     RUPTURE_PANDEMIC     = 7.2,  -- "Rupture in pandemic"
     GARROTE_DURATION     = 18,   -- backup timers (used when the game hides the target's debuffs)
@@ -52,7 +56,23 @@ local CFG = {
     FORCE_CLEARS_AFTER_COMBAT = true,
     ANNOUNCE_SWITCH      = true, -- chat line when the priority changes
 }
-local ENCOUNTERS = {}
+-- Per-boss AoE threshold (from the top 5 Assassination logs of the season in each dungeon, 40 runs).
+-- Key = encounter name or a boss's name (spaces, capitals and punctuation don't matter).
+-- Bosses not listed: AoE from CFG.BOSS_AOE_TARGETS (3). Trash: AoE from CFG.AOE_TARGETS (2).
+local KYRAKKA = { aoeAt = 2, label = "Kyrakka and Erkhart Stormvein" }
+local DAZAR   = { aoeAt = 2, label = "King Dazar" }
+local ENCOUNTERS = {
+    -- Fan of Knives from 2 targets
+    ["King Dazar"] = DAZAR, ["Dazar, The First King"] = DAZAR, ["T'zala"] = DAZAR,
+    ["Sentinel of Winter"] = { aoeAt = 2 },
+    ["Kokia Blazehoof"] = { aoeAt = 2 },
+    ["Kyrakka and Erkhart Stormvein"] = KYRAKKA, ["Kyrakka"] = KYRAKKA, ["Erkhart Stormvein"] = KYRAKKA,
+    -- Fan of Knives from 4 targets
+    ["Lithiel Cinderfury"] = { aoeAt = 4 },
+    ["Ziekett"] = { aoeAt = 4 }, ["Ziekket"] = { aoeAt = 4, label = "Ziekett" },
+    ["The Golden Serpent"] = { aoeAt = 4 }, ["Golden Serpent"] = { aoeAt = 4, label = "The Golden Serpent" },
+    ["Ikuzz the Light Hunter"] = { aoeAt = 4 }, ["Ikuzz"] = { aoeAt = 4, label = "Ikuzz the Light Hunter" },
+}
 
 local NAMES = {
     Garrote = "Garrote", Rupture = "Rupture", Mutilate = "Mutilate", Envenom = "Envenom",
@@ -695,7 +715,7 @@ castWatch:SetScript("OnEvent", function(_, event, a1, a2, sid)
     sid = num(sid)
     local name = sid and str(C_Spell.GetSpellName(sid))
     if not name then return end
-    local cp = math.max(lastCP, CFG.FINISH_CP)
+    local cp = lastCP > 0 and lastCP or 5
     if name == NAMES.Garrote then
         garroteUntil = now + CFG.GARROTE_DURATION
         garroteImproved = impGarroteActive or bool(safe(IsStealthed)) == true
@@ -797,8 +817,10 @@ function Rogue:Assassination()
     local energyMax = num(UnitPowerMax("player", Enum.PowerType.Energy))
     local cp = num(UnitPower("player", Enum.PowerType.ComboPoints))
     if cp and cp > 0 then lastCP = cp end
-    local finisher = cp ~= nil and cp >= CFG.FINISH_CP
-    local notFull = cp == nil or cp < CFG.FINISH_CP
+    local cpMax = num(UnitPowerMax("player", Enum.PowerType.ComboPoints))
+    local finishAt = (cpMax and cpMax > 0) and math.min(CFG.FINISH_CP, cpMax) or CFG.FINISH_CP
+    local finisher = cp ~= nil and cp >= finishAt
+    local notFull = cp == nil or cp < finishAt
 
     -- stealth (Stealth, Vanish, Subterfuge) and Improved Garrote
     local stealthed = bool(safe(IsStealthed))
@@ -882,8 +904,13 @@ function Rogue:Assassination()
 
     local targets = countTargets()
     local isBoss, bossSrc = bossFight()
-    local aoe = targets >= CFG.AOE_TARGETS
-    local mode = aoe and "AoE" or "Single target"
+    local aoeAt, ruleLabel = CFG.AOE_TARGETS, nil
+    if isBoss then
+        local rule, label = encounterRule()
+        if rule and rule.aoeAt then aoeAt, ruleLabel = rule.aoeAt, label else aoeAt = CFG.BOSS_AOE_TARGETS end
+    end
+    local aoe = targets >= aoeAt
+    local mode = (aoe and "AoE" or "Single target") .. (isBoss and (" (boss" .. (ruleLabel and (": " .. ruleLabel) or "") .. ", AoE at " .. aoeAt .. "+)") or "")
     if CFG.ANNOUNCE_SWITCH and inCombat and mode ~= lastAnnounced then
         out(mode .. " (targets=" .. targets .. ")")
         lastAnnounced = mode
@@ -930,7 +957,7 @@ function Rogue:Assassination()
         -- Deathmark with both bleeds up (opener: after the first Envenom)
         if dmReady and garroteUp and ruptureUp and (envUp or not have("Envenom")) then why = "Deathmark" return "Deathmark" end
         if kingsbaneOK() then why = "Kingsbane (synced with Deathmark)" return "Kingsbane" end
-        if finisher and ready("Envenom") then why = "Envenom at 5+ CP" return "Envenom" end
+        if finisher and ready("Envenom") then why = "Envenom at max CP" return "Envenom" end
         if thistleTea() then why = "Thistle Tea (low energy)" return "ThistleTea" end
         if notFull and not dmReady and ready("Shiv") then why = "Shiv on cooldown" return "Shiv" end
         if notFull and ready("Ambush") then why = "Ambush" return "Ambush" end   -- usable from stealth / Blindside
@@ -947,9 +974,11 @@ function Rogue:Assassination()
         if finisher and rupturePandemic and ready("Rupture") then why = "Rupture missing / pandemic" return "Rupture" end
         if dmReady and garroteUp and ruptureUp then why = "Deathmark" return "Deathmark" end
         if kingsbaneOK() then why = "Kingsbane" return "Kingsbane" end
-        if finisher and ready("Envenom") then why = "Envenom at 5+ CP" return "Envenom" end
+        if finisher and ready("Envenom") then why = "Envenom at max CP" return "Envenom" end
         if thistleTea() then why = "Thistle Tea (low energy)" return "ThistleTea" end
         -- spread bleeds with Crimson Tempest once Rupture is out, then Fan of Knives
+        if notFull and targets >= CFG.CT_SPAM_TARGETS and ruptureUp and ready("CrimsonTempest") then
+            why = "Crimson Tempest (" .. CFG.CT_SPAM_TARGETS .. "+ targets)" return "CrimsonTempest" end
         local spread = ruptureUp and (ctCasts < CFG.CT_SPREAD_CASTS or now - ctLastAt > CFG.CT_REFRESH)
         if notFull and spread and ready("CrimsonTempest") then why = "Crimson Tempest to spread bleeds" return "CrimsonTempest" end
         if notFull and ready("FanOfKnives") then why = "Fan of Knives" return "FanOfKnives" end

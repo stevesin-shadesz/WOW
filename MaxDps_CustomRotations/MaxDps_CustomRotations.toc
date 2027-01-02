@@ -2,7 +2,7 @@
 ## Title: MaxDps Custom Rotations
 ## Notes: Modified MaxDps rotations for every class in one folder. Leaves the MaxDps_<Class> addons untouched.
 ## Dependencies: MaxDps
-## Version: 2027-01-01
+## Version: 2027-01-02
 
 Loader.lua
 Rotations\Rogue_Subtlety.lua
